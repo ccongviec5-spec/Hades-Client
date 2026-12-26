@@ -33,7 +33,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 public class Trader {
-    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, SHOP }
+    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, SHOP, TRIM }
 
     private static final double RANGE = 32;           // tìm dân làng trong 32 block
     private static final long SKIP_TICKS = 20 * 300;  // 5 phút sau mới quay lại
@@ -47,7 +47,7 @@ public class Trader {
     private boolean toChest, openingChest;
     private int tries, step, stepTicks, repaths;
     private List<BlockPos> path;
-    private boolean qtySet;
+    private int waitTicks;
     private int buyFails, lastBought = -1;
     private Item buying;
 
@@ -113,6 +113,7 @@ public class Trader {
             case DEPOSIT -> deposit(mc, p);
             case TRADING -> trade(mc, p);
             case SHOP -> buy(mc, p);
+            case TRIM -> trim(mc, p);
         }
     }
 
@@ -314,7 +315,6 @@ public class Trader {
         p.closeContainer();
         if (!autoShop) { stop(mc, "Hết cà rốt / khoai tây. Đã dừng."); return; }
         p.connection.sendCommand("shop open food");
-        qtySet = false;
         buyFails = 0;
         lastBought = -1;
         buying = null;
@@ -337,22 +337,20 @@ public class Trader {
     }
 
     private void buy(Minecraft mc, LocalPlayer p) {
-        if (timer < 10) return;
+        if (timer < 3) return;
         int each = stacksEach(p);
         Item want = carrot && wants(p, Items.CARROT, each) ? Items.CARROT
                 : potato && wants(p, Items.POTATO, each) ? Items.POTATO : null;
         if (each == 0) { closeAndStop(mc, p, "Túi đồ không còn chỗ để mua. Đã dừng."); return; }
         if (want == null) {
             p.closeContainer();
-            say(mc, "Đã mua xong, đi trade tiếp");
-            go(State.FIND);
+            go(State.TRIM);
             return;
         }
         if (!(p.containerMenu instanceof ChestMenu menu)) {
             if (timer < 40) return;
             if (++buyFails > 5) { stop(mc, "Không mở được shop. Đã dừng."); return; }
             p.connection.sendCommand("shop open food");
-            qtySet = false;
             timer = 0;
             return;
         }
@@ -360,35 +358,48 @@ public class Trader {
         if (menu.getRowCount() < 3) return;
         Item shown = menu.getSlot(13).getItem().getItem();
         if (shown == Items.CARROT || shown == Items.POTATO) { // bảng "Mua ..."
-            if (shown != want) { click(mc, p, menu, 21); qtySet = false; return; }
-            if (!qtySet) {
-                String name = menu.getSlot(17).getItem().getHoverName().getString();
-                if (!name.contains("64")) {
-                    closeAndStop(mc, p, "Nút lạ, chưa mua gì. Ô 15: "
-                            + menu.getSlot(15).getItem().getHoverName().getString()
-                            + " | ô 16: " + menu.getSlot(16).getItem().getHoverName().getString()
-                            + " | ô 17: " + name);
-                    return;
-                }
+            if (shown != want) { click(mc, p, menu, 21); return; }
+            if (menu.getSlot(23).getItem().isEmpty()) return; // bảng chưa tải xong
+            ItemStack max = menu.getSlot(17).getItem();
+            if (!max.isEmpty() && menu.getSlot(13).getItem().getCount() < 64) { // nút "đặt 64"; shop ẩn nút này khi đã đủ 64
+                String name = max.getHoverName().getString();
+                if (!name.contains("64")) { closeAndStop(mc, p, "Nút lạ, chưa mua gì: " + name); return; }
                 click(mc, p, menu, 17);
-                qtySet = true;
                 return;
             }
+            // bấm xác nhận liên tục; lâu mà hàng không tăng thì dừng
             int have = count(p, want);
-            if (buying == want && have <= lastBought) {
-                if (++buyFails > 3) { closeAndStop(mc, p, "Mua không được (hết tiền?). Đã dừng."); return; }
-            } else {
-                buyFails = 0;
+            if (buying != want || have > lastBought) {
+                buying = want;
+                lastBought = have;
+                waitTicks = 0;
+            } else if ((waitTicks += 3) > 80) {
+                closeAndStop(mc, p, "Mua không được (hết tiền?). Đã dừng.");
+                return;
             }
-            buying = want;
-            lastBought = have;
             click(mc, p, menu, 23); // ✓ xác nhận
-            qtySet = false;
             return;
         }
         for (int i = 9; i < 18; i++) { // trang chính của shop food
             if (menu.getSlot(i).getItem().is(want)) { click(mc, p, menu, i); return; }
         }
+    }
+
+    // vứt các stack cà rốt / khoai tây mua dư quá nửa túi
+    private void trim(Minecraft mc, LocalPlayer p) {
+        if (timer < 10 || mc.screen != null) return;
+        int each = stacksEach(p);
+        for (int slot = 9; slot < 45; slot++) {
+            ItemStack s = p.inventoryMenu.getSlot(slot).getItem();
+            Item item = s.getItem();
+            if (!(carrot && item == Items.CARROT || potato && item == Items.POTATO)) continue;
+            if (count(p, item) - s.getCount() < each * 64) continue;
+            mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, slot, 1, ClickType.THROW, p);
+            timer = 7; // vứt tiếp sau 3 tick
+            return;
+        }
+        say(mc, "Đã mua xong, đi trade tiếp");
+        go(State.FIND);
     }
 
     private void click(Minecraft mc, LocalPlayer p, ChestMenu menu, int slot) {
