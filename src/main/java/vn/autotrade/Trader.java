@@ -1,5 +1,9 @@
 package vn.autotrade;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -64,7 +68,8 @@ public class Trader {
     private final Set<Integer> finished = new HashSet<>();   // dân làng đã trade xong trong vòng này
     private final Set<BlockPos> checked = new HashSet<>();   // rương đã xem, không có bí ngô
     private long roundWait, forgetAt;
-    private BlockPos pumpkinBox;                            // rương đã từng có bí ngô
+    private final Set<BlockPos> pumpkinBoxes = new HashSet<>(); // rương đã từng có bí ngô
+    private String memKey;                                  // server đang nhớ
     private int boxMiss, sellTries;
     private long progressAt, lastFrame;
     private boolean turning, eating, boughtFood;
@@ -130,6 +135,7 @@ public class Trader {
         Block b = world.getBlockState(hit.getBlockPos()).getBlock();
         if (!(b instanceof ChestBlock || b instanceof BarrelBlock)) return InteractionResult.PASS;
         chest = hit.getBlockPos().immutable();
+        save();
         say(Minecraft.getInstance(), "Đã đánh dấu rương tại " + chest.toShortString());
         return InteractionResult.FAIL;
     }
@@ -148,9 +154,55 @@ public class Trader {
                 || potato && count(p, Items.POTATO) >= (each + 1) * 64);
     }
 
+    public int boxCount() { return pumpkinBoxes.size(); }
+
+    private static Path file() {
+        return FabricLoader.getInstance().getConfigDir().resolve("hades-client.txt");
+    }
+
+    /** Đọc rương đã nhớ của server đang chơi. */
+    private void load(Minecraft mc) {
+        String key = mc.getCurrentServer() == null ? "local" : mc.getCurrentServer().ip;
+        if (key.equals(memKey)) return;
+        memKey = key;
+        chest = null;
+        pumpkinBoxes.clear();
+        checked.clear();
+        try {
+            if (!Files.exists(file())) return;
+            for (String line : Files.readAllLines(file())) {
+                String[] part = line.split("\t");
+                if (part.length != 3 || !part[0].equals(key)) continue;
+                BlockPos pos = BlockPos.of(Long.parseLong(part[2]));
+                if (part[1].equals("C")) chest = pos;
+                else pumpkinBoxes.add(pos);
+            }
+        } catch (IOException | NumberFormatException e) {
+            say(mc, "Không đọc được file nhớ rương");
+        }
+    }
+
+    private void save() {
+        if (memKey == null) return;
+        try {
+            List<String> lines = new ArrayList<>();
+            if (Files.exists(file())) {
+                for (String line : Files.readAllLines(file())) {
+                    if (!line.startsWith(memKey + "\t")) lines.add(line);
+                }
+            }
+            if (chest != null) lines.add(memKey + "\tC\t" + chest.asLong());
+            for (BlockPos pos : pumpkinBoxes) lines.add(memKey + "\tB\t" + pos.asLong());
+            Files.write(file(), lines);
+        } catch (IOException e) {
+            say(Minecraft.getInstance(), "Không lưu được rương đã nhớ");
+        }
+    }
+
     public void forgetBoxes() {
         checked.clear();
-        pumpkinBox = null;
+        pumpkinBoxes.clear();
+        save();
         boxMiss = 0;
     }
 
@@ -193,6 +245,7 @@ public class Trader {
 
     public void tick(Minecraft mc) {
         now++;
+        if (mc.player != null) load(mc);
         if (!running) return;
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null || !p.isAlive()) {
@@ -350,7 +403,12 @@ public class Trader {
     /** Rương / shulker / thùng gần nhất (trong 8 block) chưa xem. */
     private BlockPos findBox(Minecraft mc, LocalPlayer p) {
         BlockPos at = p.blockPosition(), best = null;
-        if (pumpkinBox != null && !checked.contains(pumpkinBox) && pumpkinBox.distSqr(at) < 400) return pumpkinBox;
+        for (BlockPos known : pumpkinBoxes) { // rương nhớ là có bí ngô được xem trước
+            if (!checked.contains(known) && known.distSqr(at) < 1024 && (best == null || known.distSqr(at) < best.distSqr(at))) {
+                best = known;
+            }
+        }
+        if (best != null) return best;
         for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, -3, -12), at.offset(12, 3, 12))) {
             if (pos.equals(chest) || checked.contains(pos)) continue;
             BlockState st = mc.level.getBlockState(pos);
@@ -372,14 +430,14 @@ public class Trader {
             if (!menu.getSlot(i).getItem().is(Items.PUMPKIN)) continue;
             mc.gameMode.handleInventoryMouseClick(menu.containerId, i, 0, ClickType.QUICK_MOVE, p);
             p.closeContainer();
-            pumpkinBox = dest;
+            if (pumpkinBoxes.add(dest)) save();
             boxMiss = 0;
             say(mc, "Đã lấy bí ngô");
             go(State.FIND);
             return;
         }
         remember(mc.level, dest);
-        if (dest.equals(pumpkinBox)) pumpkinBox = null;
+        if (pumpkinBoxes.remove(dest)) save();
         boxMiss++;
         p.closeContainer();
         go(State.FIND);

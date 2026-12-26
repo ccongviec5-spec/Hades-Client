@@ -19,10 +19,10 @@ import net.minecraft.world.item.Items;
 public class MenuScreen extends Screen {
     private static final int BG = 0xF51A1840, SIDE = 0x80241E4A, CARD = 0xD02C2856, HOVER = 0xE0453C78;
     private static final int FIRE = 0xFFF29AC4, GOLD = 0xFFFFE3A8, TEXT = 0xFFFDF6FF, DIM = 0xFFB7ACD9;
-    private static final int W = 440, H = 232;
-    private static int open = 0; // module đang mở cài đặt
+    private static final int W = 440, H = 250, COL = 140;
+    private static final boolean[] open = new boolean[3]; // cột nào đang xổ cài đặt
 
-    private record Row(Item icon, String name, Supplier<String> value, Runnable click) {}
+    private record Row(int col, int index, String name, Supplier<String> value, Runnable click) {}
 
     private final Trader trader;
     private final FreeCam cam;
@@ -45,52 +45,55 @@ public class MenuScreen extends Screen {
         build();
     }
 
-    private static String onOff(boolean b) { return b ? "§a● Bật" : "§7○ Tắt"; }
+    private static String onOff(boolean b) { return b ? "§aBật" : "§7Tắt"; }
 
-    private void row(Item icon, String name, Supplier<String> value, Runnable click) {
-        rows.add(new Row(icon, name, value, click));
+    private void row(int col, String name, Supplier<String> value, Runnable click) {
+        if (!open[col]) return;
+        int index = (int) rows.stream().filter(r -> r.col == col).count();
+        rows.add(new Row(col, index, name, value, click));
     }
 
     private void build() {
         rows.clear();
-        if (open == 0) {
-            row(Items.CARROT, "Cà rốt", () -> onOff(trader.carrot), () -> trader.carrot = !trader.carrot);
-            row(Items.POTATO, "Khoai tây", () -> onOff(trader.potato), () -> trader.potato = !trader.potato);
-            row(Items.PUMPKIN, "Bí ngô", () -> onOff(trader.pumpkin), () -> trader.pumpkin = !trader.pumpkin);
-            row(Items.WHEAT, "Chỉ Nông dân", () -> onOff(trader.farmerOnly), () -> trader.farmerOnly = !trader.farmerOnly);
-            row(Items.LEATHER_BOOTS, "Chạy nhanh", () -> onOff(trader.sprint), () -> trader.sprint = !trader.sprint);
-            row(Items.GOLDEN_CARROT, "Tự ăn", () -> onOff(trader.autoEat), () -> trader.autoEat = !trader.autoEat);
-            row(Items.EMERALD, "Tự mua shop", () -> onOff(trader.autoShop), () -> trader.autoShop = !trader.autoShop);
-            row(Items.CLOCK, "Tốc độ",
-                    () -> trader.delay == 2 ? "Cực nhanh" : trader.delay == 3 ? "Nhanh" : trader.delay == 5 ? "Vừa" : "Chậm",
-                    () -> trader.delay = trader.delay == 2 ? 3 : trader.delay == 3 ? 5 : trader.delay == 5 ? 8 : 2);
-            row(Items.CHEST, "Cất khi đủ", () -> trader.depositAt + " ngọc",
-                    () -> trader.depositAt = trader.depositAt >= 320 ? 64 : trader.depositAt == 64 ? 128
-                            : trader.depositAt == 128 ? 256 : 320);
-            row(Items.STICK, "Rương ngọc", () -> trader.chest == null ? "Chưa đánh dấu" : trader.chest.toShortString(), () -> {});
-            row(Items.GOLD_INGOT, "Bán đồ dư", () -> "Bấm để /sell", () -> { trader.trimNow(); onClose(); });
-            row(Items.SHULKER_BOX, "Quên rương", () -> "Tìm bí lại", trader::forgetBoxes);
-            row(Items.JUKEBOX, "Nhạc chill", () -> "Lofi (mở web)",
-                    () -> ConfirmLinkScreen.confirmLinkNow(this, "https://www.youtube.com/@LofiGirl/live"));
-        } else if (open == 1) {
-            row(Items.NAME_TAG, "Phím bật", () -> binding ? "Nhấn phím..." : camKey.getTranslatedKeyMessage().getString(),
-                    () -> binding = true);
-            row(Items.FEATHER, "Tốc độ bay", () -> (int) cam.speed + " block/s",
-                    () -> cam.speed = cam.speed >= 24 ? 6 : cam.speed * 2);
-        }
+        row(0, "Cà rốt", () -> onOff(trader.carrot), () -> trader.carrot = !trader.carrot);
+        row(0, "Khoai tây", () -> onOff(trader.potato), () -> trader.potato = !trader.potato);
+        row(0, "Bí ngô", () -> onOff(trader.pumpkin), () -> trader.pumpkin = !trader.pumpkin);
+        row(0, "Chỉ Nông dân", () -> onOff(trader.farmerOnly), () -> trader.farmerOnly = !trader.farmerOnly);
+        row(0, "Chạy nhanh", () -> onOff(trader.sprint), () -> trader.sprint = !trader.sprint);
+        row(0, "Tự ăn", () -> onOff(trader.autoEat), () -> trader.autoEat = !trader.autoEat);
+        row(0, "Tự mua shop", () -> onOff(trader.autoShop), () -> trader.autoShop = !trader.autoShop);
+        row(0, "Tốc độ",
+                () -> trader.delay == 2 ? "Cực nhanh" : trader.delay == 3 ? "Nhanh" : trader.delay == 5 ? "Vừa" : "Chậm",
+                () -> trader.delay = trader.delay == 2 ? 3 : trader.delay == 3 ? 5 : trader.delay == 5 ? 8 : 2);
+        row(0, "Cất khi đủ", () -> trader.depositAt + " ngọc",
+                () -> trader.depositAt = trader.depositAt >= 320 ? 64 : trader.depositAt == 64 ? 128
+                        : trader.depositAt == 128 ? 256 : 320);
+        row(0, "Rương ngọc", () -> trader.chest == null ? "Chưa có" : "Đã nhớ", () -> {});
+        row(0, "Bán đồ dư", () -> "/sell", () -> { trader.trimNow(); onClose(); });
+        row(0, "Quên rương bí", () -> trader.boxCount() + " rương", trader::forgetBoxes);
+        row(0, "Nhạc chill", () -> "Mở web",
+                () -> ConfirmLinkScreen.confirmLinkNow(this, "https://www.youtube.com/@LofiGirl/live"));
+        row(1, "Phím bật", () -> binding ? "Nhấn..." : camKey.getTranslatedKeyMessage().getString(), () -> binding = true);
+        row(1, "Tốc độ bay", () -> (int) cam.speed + "",
+                () -> cam.speed = cam.speed >= 24 ? 6 : cam.speed * 2);
+        row(2, "Đang làm", () -> "Sắp có", () -> {});
     }
 
     private static boolean over(double mx, double my, int x, int y, int w, int h) {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
+    private int colX(int col) { return left + 5 + col * (COL + 5); }
+
+    private int rowY(int index) { return top + 61 + index * 14; }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         for (int i = 0; i < 3; i++) {
-            if (!over(mx, my, left + 8, top + 36 + i * 30, 126, 26)) continue;
+            if (!over(mx, my, colX(i), top + 36, COL, 22)) continue;
             if (event.button() == 1 || i == 2) {
-                open = i;
+                open[i] = !open[i];
                 binding = false;
                 build();
             } else if (i == 0) {
@@ -103,9 +106,9 @@ public class MenuScreen extends Screen {
             }
             return true;
         }
-        for (int i = 0; i < rows.size(); i++) {
-            if (over(mx, my, rowX(i), rowY(i), 143, 23)) {
-                rows.get(i).click.run();
+        for (Row r : rows) {
+            if (over(mx, my, colX(r.col) + 4, rowY(r.index), COL - 8, 13)) {
+                r.click.run();
                 return true;
             }
         }
@@ -125,10 +128,6 @@ public class MenuScreen extends Screen {
         }
         return super.keyPressed(event);
     }
-
-    private int rowX(int i) { return left + 142 + (i % 2) * 147; }
-
-    private int rowY(int i) { return top + 36 + (i / 2) * 25; }
 
     private static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
         g.fill(x + 2, y, x + w - 2, y + h, color);
@@ -203,11 +202,11 @@ public class MenuScreen extends Screen {
         String[] lines = {"meo~", "chill nha", "trade thôi!", "zzz...", "♪ ♫"};
         long t = System.currentTimeMillis();
         String s = lines[(int) (t / 3500 % lines.length)];
-        int y = top + H - 70 + (int) (2 * Math.sin(t / 500.0));
+        int y = top + H - 52 + (int) (2 * Math.sin(t / 500.0));
         int w = font.width(s) + 8;
-        box(g, left + 40 - w / 2, y, w, 13, 0xF0FDF6FF);
-        g.fill(left + 37, y + 13, left + 41, y + 15, 0xF0FDF6FF);
-        g.drawString(font, s, left + 44 - w / 2, y + 3, 0xFF3A2F63, false);
+        box(g, left + W - 24 - w / 2, y, w, 13, 0xF0FDF6FF);
+        g.fill(left + W - 27, y + 13, left + W - 23, y + 15, 0xF0FDF6FF);
+        g.drawString(font, s, left + W - 20 - w / 2, y + 3, 0xFF3A2F63, false);
     }
 
     // chữ tiêu đề nhảy sóng, đổi màu
@@ -227,7 +226,7 @@ public class MenuScreen extends Screen {
     // chú mèo ngồi vẫy đuôi, chớp mắt
     private void cat(GuiGraphics g) {
         long t = System.currentTimeMillis();
-        int x = left + 28, y = top + H - 52 + (int) Math.abs(2 * Math.sin(t / 400.0));
+        int x = left + W - 36, y = top + H - 34 + (int) Math.abs(2 * Math.sin(t / 400.0));
         int fur = 0xFFFFC48A, eye = 0xFF2A2040;
         g.fill(x, y, x + 4, y + 5, fur);
         g.fill(x + 16, y, x + 20, y + 5, fur);
@@ -248,38 +247,32 @@ public class MenuScreen extends Screen {
         box(g, left, top, W, H, BG);
         sky(g);
         scenery(g);
-        g.fill(left, top + 2, left + 138, top + H - 2, SIDE);
         g.renderItem(new ItemStack(Items.PINK_PETALS), left + 8, top + 9);
         title(g);
         g.drawString(font, "✦ By Hadesior ✦", left + 30, top + 21, GOLD, false);
-        g.drawString(font, "Trái: bật/tắt · Phải: cài đặt", left + 146, top + 14, DIM, false);
+        g.drawString(font, "Trái: bật/tắt · Phải: cài đặt", left + 150, top + 14, DIM, false);
+        cat(g);
+        bubble(g);
         String[] names = {"Auto Trade", "Free Cam", "Auto AH"};
         Item[] icons = {Items.EMERALD, Items.ENDER_EYE, Items.GOLD_BLOCK};
         boolean[] on = {trader.running, cam.on(), false};
         for (int i = 0; i < 3; i++) {
-            int y = top + 36 + i * 30;
-            box(g, left + 8, y, 126, 26, on[i] ? FIRE : open == i ? GOLD : HOVER);
-            box(g, left + 9, y + 1, 124, 24, over(mx, my, left + 8, y, 126, 26) ? HOVER : CARD);
-            g.renderItem(new ItemStack(icons[i]), left + 13, y + 5);
-            g.drawString(font, names[i], left + 34, y + 9, TEXT, false);
-            g.drawString(font, "▸", left + 122, y + 9, open == i ? GOLD : DIM, false);
-            if (on[i]) g.fill(left + 113, y + 10, left + 118, y + 15, 0xFF6BE38B);
+            int x = colX(i), y = top + 36;
+            box(g, x, y, COL, 22, on[i] ? FIRE : HOVER);
+            box(g, x + 1, y + 1, COL - 2, 20, over(mx, my, x, y, COL, 22) ? HOVER : CARD);
+            g.renderItem(new ItemStack(icons[i]), x + 4, y + 3);
+            g.drawString(font, names[i], x + 24, y + 7, TEXT, false);
+            g.drawString(font, open[i] ? "▾" : "▸", x + COL - 11, y + 7, GOLD, false);
+            if (on[i]) g.fill(x + COL - 22, y + 8, x + COL - 17, y + 13, 0xFF6BE38B);
         }
-        cat(g);
-        bubble(g);
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            int x = rowX(i), y = rowY(i);
-            boolean hov = over(mx, my, x, y, 143, 23);
-            box(g, x, y, 143, 23, hov ? HOVER : CARD);
-            int hop = hov ? (int) Math.abs(3 * Math.sin(System.currentTimeMillis() / 150.0)) : 0;
-            g.renderItem(new ItemStack(r.icon), x + 4, y + 3 - hop);
-            g.drawString(font, r.name, x + 24, y + 3, TEXT, false);
-            g.drawString(font, r.value.get(), x + 24, y + 13, GOLD, false);
-        }
-        if (open == 2) {
-            g.drawString(font, "Auto AH đang được làm.", left + 148, top + 44, TEXT, true);
-            g.drawString(font, "Cần ảnh giá và bảng xác nhận mua.", left + 148, top + 58, DIM, true);
+        for (Row r : rows) {
+            int x = colX(r.col) + 4, y = rowY(r.index), w = COL - 8;
+            boolean hov = over(mx, my, x, y, w, 13);
+            box(g, x, y, w, 13, hov ? HOVER : CARD);
+            if (hov) g.fill(x, y + 2, x + 2, y + 11, FIRE);
+            g.drawString(font, r.name, x + 5, y + 3, TEXT, false);
+            String v = r.value.get();
+            g.drawString(font, v, x + w - 4 - font.width(v), y + 3, GOLD, false);
         }
     }
 
