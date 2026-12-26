@@ -1,9 +1,13 @@
 package vn.autotrade;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.BlockHitResult;
@@ -33,10 +37,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 public class Trader {
-    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, SHOP, TRIM }
+    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, TAKE, SHOP, TRIM }
 
     private static final double RANGE = 32;           // tìm dân làng trong 32 block
-    private static final long SKIP_TICKS = 20 * 300;  // 5 phút sau mới quay lại
 
     public boolean running, carrot = true, potato = true, autoShop = true;
 
@@ -48,7 +51,13 @@ public class Trader {
     private int tries, step, stepTicks, repaths;
     private List<BlockPos> path;
     private int waitTicks;
-    private boolean stopAfterTrim;
+    private boolean stopAfterTrim, forceExcess;
+    public boolean pumpkin = true;                  // trade thêm bí ngô
+    private BlockPos dest;                          // rương đang đi tới
+    private boolean fetching;                       // đi lấy bí ngô (không phải cất ngọc)
+    private final Set<Integer> finished = new HashSet<>();   // dân làng đã trade xong trong vòng này
+    private final Set<BlockPos> checked = new HashSet<>();   // rương đã xem, không có bí ngô
+    private long roundWait;
     private int buyFails, lastBought = -1;
     private Item buying;
 
@@ -71,6 +80,7 @@ public class Trader {
 
     public void trimNow() {
         stopAfterTrim = !running;
+        forceExcess = true;
         running = true;
         go(State.TRIM);
     }
@@ -85,6 +95,10 @@ public class Trader {
         stopAfterTrim = false;
         running = true;
         skip.clear();
+        finished.clear();
+        checked.clear();
+        forceExcess = false;
+        roundWait = 0;
         go(State.FIND);
     }
 
@@ -125,6 +139,7 @@ public class Trader {
             case AIM -> aim(mc, p);
             case OPENING -> opening(mc, p);
             case DEPOSIT -> deposit(mc, p);
+            case TAKE -> take(mc, p);
             case TRADING -> trade(mc, p);
             case SHOP -> buy(mc, p);
             case TRIM -> trim(mc, p);
@@ -134,16 +149,20 @@ public class Trader {
     private void find(Minecraft mc, LocalPlayer p) {
         if (mc.screen != null || timer < 10) return;
         int crops = (carrot ? count(p, Items.CARROT) : 0) + (potato ? count(p, Items.POTATO) : 0);
+        int pumpkins = pumpkin ? count(p, Items.PUMPKIN) : 0;
         int emeralds = count(p, Items.EMERALD);
-        if (chest != null && emeralds > 0 && (emeralds >= depositAt || crops == 0)) {
-            toChest = true;
-            tries = 0;
-            go(State.WALK);
+        if (chest != null && emeralds > 0 && (emeralds >= depositAt || crops + pumpkins == 0)) {
+            walkToBox(chest, false);
             return;
         }
-        if (autoShop && excess(p)) { go(State.TRIM); return; }
+        if (pumpkin && pumpkins < 6 && p.getInventory().getFreeSlot() >= 0) {
+            BlockPos box = findBox(mc, p);
+            if (box != null) { walkToBox(box, true); return; }
+        }
+        boolean over = excess(p); // còn dư thì ưu tiên đem trade trước, chưa mua
         boolean low = autoShop && (carrot && count(p, Items.CARROT) < 26 || potato && count(p, Items.POTATO) < 26);
-        if (crops == 0 || low) { shop(mc, p); return; }
+        if (!over && (low || crops + pumpkins == 0)) { shop(mc, p); return; }
+        if (now < roundWait) return;
         toChest = false;
         tries = 0;
         target = null;
@@ -152,16 +171,63 @@ public class Trader {
             if (e.getType() != EntityType.VILLAGER || !e.isAlive()) continue;
             if (e instanceof LivingEntity l && l.isBaby()) continue;
             if (farmerOnly && !(e instanceof Villager v && v.getVillagerData().profession().is(VillagerProfession.FARMER))) continue;
-            if (skip.getOrDefault(e.getId(), 0L) > now) continue;
+            if (finished.contains(e.getId()) || skip.getOrDefault(e.getId(), 0L) > now) continue;
             double d = p.distanceTo(e);
             if (d < best) { best = d; target = e; }
         }
-        if (target != null) go(State.WALK);
-        else timer = 0;
+        if (target != null) { go(State.WALK); return; }
+        timer = 0;
+        if (over) { // không còn ai mua được nữa: vứt phần dư
+            forceExcess = true;
+            go(State.TRIM);
+        } else if (!finished.isEmpty()) {
+            finished.clear();
+            checked.clear();
+            roundWait = now + 20 * 30;
+            say(mc, "Đã trade hết một vòng, 30 giây nữa quay lại kiểm tra");
+        }
+    }
+
+    private void walkToBox(BlockPos pos, boolean fetch) {
+        dest = pos;
+        fetching = fetch;
+        toChest = true;
+        tries = 0;
+        go(State.WALK);
+    }
+
+    /** Rương / shulker / thùng gần nhất (trong 8 block) chưa xem. */
+    private BlockPos findBox(Minecraft mc, LocalPlayer p) {
+        BlockPos at = p.blockPosition(), best = null;
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-8, -3, -8), at.offset(8, 3, 8))) {
+            if (pos.equals(chest) || checked.contains(pos)) continue;
+            Block b = mc.level.getBlockState(pos).getBlock();
+            if (!(b instanceof ChestBlock || b instanceof BarrelBlock || b instanceof ShulkerBoxBlock)) continue;
+            if (best == null || pos.distSqr(at) < best.distSqr(at)) best = pos.immutable();
+        }
+        return best;
+    }
+
+    // lấy đúng 1 stack bí ngô từ rương / shulker đang mở
+    private void take(Minecraft mc, LocalPlayer p) {
+        if (timer < 8) return;
+        AbstractContainerMenu menu = p.containerMenu;
+        if (menu == p.inventoryMenu) { go(State.FIND); return; }
+        for (int i = 0; i < menu.slots.size() - 36; i++) {
+            if (!menu.getSlot(i).getItem().is(Items.PUMPKIN)) continue;
+            mc.gameMode.handleInventoryMouseClick(menu.containerId, i, 0, ClickType.QUICK_MOVE, p);
+            p.closeContainer();
+            say(mc, "Đã lấy bí ngô");
+            go(State.FIND);
+            return;
+        }
+        checked.add(dest);
+        p.closeContainer();
+        go(State.FIND);
     }
 
     private Vec3 goal() {
-        return toChest ? Vec3.atCenterOf(chest) : target.getEyePosition();
+        return toChest ? Vec3.atCenterOf(dest) : target.getEyePosition();
     }
 
     private void lookAt(LocalPlayer p, Vec3 g) {
@@ -176,7 +242,7 @@ public class Trader {
         if (mc.screen != null) { release(mc); timer = 0; return; }
         if (!toChest && !target.isAlive()) { done(mc, p); return; }
         if (timer > (toChest ? 800 : 400)) {
-            if (toChest) { stop(mc, "Không đi tới được rương. Đã dừng."); return; }
+            if (toChest) { boxFailed(mc, "Không đi tới được rương"); return; }
             say(mc, "Không đi tới được dân làng này, bỏ qua");
             done(mc, p);
             return;
@@ -187,7 +253,7 @@ public class Trader {
             step = 0;
             stepTicks = 0;
             if (path == null) {
-                if (toChest) { stop(mc, "Không tìm được đường tới rương. Đã dừng."); return; }
+                if (toChest) { boxFailed(mc, "Không tìm được đường tới rương"); return; }
                 say(mc, "Không có đường tới dân làng này, bỏ qua");
                 done(mc, p);
                 return;
@@ -222,9 +288,9 @@ public class Trader {
         if (timer < 5) return;
         tries++;
         if (toChest) {
-            Vec3 top = Vec3.atCenterOf(chest).add(0, 0.4, 0);
+            Vec3 top = Vec3.atCenterOf(dest).add(0, 0.4, 0);
             openingChest = true;
-            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(top, Direction.UP, chest, false));
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(top, Direction.UP, dest, false));
             openingChest = false;
         } else {
             EntityHitResult hit = new EntityHitResult(target, target.position().add(0, target.getBbHeight() * 0.6, 0));
@@ -238,14 +304,24 @@ public class Trader {
     private void opening(Minecraft mc, LocalPlayer p) {
         if (!toChest && p.containerMenu instanceof MerchantMenu m && !m.getOffers().isEmpty()) {
             go(State.TRADING);
-        } else if (toChest && p.containerMenu instanceof ChestMenu) {
-            go(State.DEPOSIT);
+        } else if (toChest && p.containerMenu != p.inventoryMenu) {
+            go(fetching ? State.TAKE : State.DEPOSIT);
         } else if (timer > 30) {
             if (tries < 3) { go(State.AIM); return; }
-            if (toChest) { stop(mc, "Không mở được rương. Đã dừng."); return; }
+            if (toChest) { boxFailed(mc, "Không mở được rương"); return; }
             say(mc, "Bấm 3 lần không mở được dân làng, thử lại sau");
             done(mc, p);
             if (target != null) skip.put(target.getId(), now + 200);
+        }
+    }
+
+    private void boxFailed(Minecraft mc, String why) {
+        release(mc);
+        if (fetching) { // bỏ qua rương này, tìm rương khác
+            checked.add(dest);
+            go(State.FIND);
+        } else {
+            stop(mc, why + ". Đã dừng.");
         }
     }
 
@@ -283,18 +359,23 @@ public class Trader {
         }
 
         int need = 0;
+        boolean lacking = false;
         for (int i = 0; i < menu.getOffers().size(); i++) {
             MerchantOffer o = menu.getOffers().get(i);
             ItemStack cost = o.getCostA();
             Item item = cost.getItem();
-            boolean wanted = carrot && item == Items.CARROT || potato && item == Items.POTATO;
+            boolean wanted = carrot && item == Items.CARROT || potato && item == Items.POTATO
+                    || pumpkin && item == Items.PUMPKIN;
             if (!wanted || !o.getCostB().isEmpty() || o.isOutOfStock()) continue;
 
             int have = count(p, item) + inSlot(menu, 0, item) + inSlot(menu, 1, item);
-            if (have < cost.getCount()) { need = cost.getCount(); continue; }
+            if (have < cost.getCount()) {
+                if (item == Items.PUMPKIN) lacking = true;
+                else need = cost.getCount();
+                continue;
+            }
 
-            int total = count(p, Items.CARROT) + count(p, Items.POTATO)
-                    + inSlot(menu, 0, Items.CARROT) + inSlot(menu, 0, Items.POTATO);
+            int total = count(p, item) + inSlot(menu, 0, item);
             stall = total == lastCount ? stall + 1 : 0;
             lastCount = total;
             if (stall >= 4) {
@@ -311,6 +392,11 @@ public class Trader {
 
         if (need > 0 && (!carrot || count(p, Items.CARROT) < need) && (!potato || count(p, Items.POTATO) < need)) {
             shop(mc, p);
+        } else if (need > 0 || lacking) { // thiếu hàng: chưa tính là xong
+            if (target != null) skip.put(target.getId(), now + 20 * 30);
+            release(mc);
+            p.closeContainer();
+            go(State.FIND);
         } else {
             done(mc, p);
         }
@@ -321,13 +407,17 @@ public class Trader {
         if (chest != null && count(p, Items.EMERALD) > 0) {
             release(mc);
             p.closeContainer();
-            toChest = true;
-            tries = 0;
-            go(State.WALK);
+            walkToBox(chest, false);
             return;
         }
         release(mc);
         p.closeContainer();
+        // phần lẻ không đủ trade thì vứt trước khi mua
+        int c = count(p, Items.CARROT), t = count(p, Items.POTATO);
+        if (autoShop && (carrot && c > 0 && c < 26 || potato && t > 0 && t < 26)) {
+            go(State.TRIM);
+            return;
+        }
         if (!autoShop) { stop(mc, "Hết cà rốt / khoai tây. Đã dừng."); return; }
         p.connection.sendCommand("shop open food");
         buyFails = 0;
@@ -338,10 +428,10 @@ public class Trader {
 
     /** Số stack cho mỗi loại: nửa túi đồ, chừa 2 ô trống để nhận ngọc. */
     private int stacksEach(LocalPlayer p) {
-        int usable = -2;
+        int usable = pumpkin ? -3 : -2;
         for (int i = 0; i < 36; i++) {
             ItemStack s = p.getInventory().getItem(i);
-            if (s.isEmpty() || carrot && s.getItem() == Items.CARROT || potato && s.getItem() == Items.POTATO) usable++;
+            if (s.isEmpty() || pumpkin && s.getItem() == Items.PUMPKIN || carrot && s.getItem() == Items.CARROT || potato && s.getItem() == Items.POTATO) usable++;
         }
         return Math.max(0, usable / (carrot && potato ? 2 : 1));
     }
@@ -353,9 +443,9 @@ public class Trader {
 
     private void buy(Minecraft mc, LocalPlayer p) {
         if (timer < 5) return;
-        if (excess(p)) { // dư thì vứt trước rồi mới mua tiếp
+        if (excess(p)) { // mua lố thì đem đi trade trước
             p.closeContainer();
-            go(State.TRIM);
+            go(State.FIND);
             return;
         }
         int each = stacksEach(p);
@@ -364,7 +454,7 @@ public class Trader {
         if (each == 0) { closeAndStop(mc, p, "Túi đồ không còn chỗ để mua. Đã dừng."); return; }
         if (want == null) {
             p.closeContainer();
-            go(State.TRIM);
+            go(State.FIND);
             return;
         }
         if (!(p.containerMenu instanceof ChestMenu menu)) {
@@ -416,15 +506,18 @@ public class Trader {
             lookAt(p, villager.getEyePosition().add(0, 0.6, 0));
         }
         if (timer < 10) return; // chờ server nhận hướng nhìn
-        for (int slot = 9; slot < 45; slot++) {
+        for (int slot = 9; slot < 46; slot++) {
             ItemStack s = p.inventoryMenu.getSlot(slot).getItem();
             Item item = s.getItem();
             if (!(carrot && item == Items.CARROT || potato && item == Items.POTATO)) continue;
-            if (each == 0 || count(p, item) - s.getCount() < each * 64) continue;
+            boolean leftover = count(p, item) < 26;
+            boolean over = forceExcess && each > 0 && count(p, item) - s.getCount() >= each * 64;
+            if (!leftover && !over) continue;
             mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, slot, 1, ClickType.THROW, p);
             timer = 7;
             return;
         }
+        forceExcess = false;
         if (stopAfterTrim) { stop(mc, "Đã vứt đồ dư"); return; }
         go(State.FIND);
     }
@@ -454,7 +547,7 @@ public class Trader {
     private void done(Minecraft mc, LocalPlayer p) {
         release(mc);
         p.closeContainer();
-        if (target != null) skip.put(target.getId(), now + SKIP_TICKS);
+        if (target != null) finished.add(target.getId());
         go(State.FIND);
     }
 
