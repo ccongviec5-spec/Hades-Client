@@ -68,7 +68,7 @@ public class Trader {
     private int boxMiss, sellTries;
     private long progressAt, lastFrame;
     private boolean turning, eating, boughtFood;
-    public boolean autoEat = true;
+    public boolean autoEat = true, sprint = true;
     private long eatAt;
     private int foodTries;
     private float wantYaw, wantPitch;
@@ -456,6 +456,7 @@ public class Trader {
         }
         float off = turn(p, (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f, 10f);
         mc.options.keyUp.setDown(off < 45f); // quay gần đúng hướng rồi mới bước
+        p.setSprinting(sprint && off < 20f && step < path.size() - 1);
         mc.options.keyJump.setDown(node.getY() > p.getY() + 0.6 || p.isInWater());
     }
 
@@ -748,6 +749,7 @@ public class Trader {
     }
 
     private void release(Minecraft mc) {
+        if (mc.player != null) mc.player.setSprinting(false);
         if (eating) {
             mc.options.keyUse.setDown(false);
             eating = false;
