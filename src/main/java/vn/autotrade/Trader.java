@@ -22,6 +22,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.Item;
@@ -40,6 +42,7 @@ public class Trader {
     public int delay = 2;          // số tick giữa các thao tác (2 = nhanh)
     public int depositAt = 64;     // đủ số ngọc này thì đi cất
     public BlockPos chest;         // rương đã đánh dấu bằng gậy
+    public boolean farmerOnly = true; // chỉ trade với Nông dân
     private boolean toChest, openingChest;
     private int tries;
 
@@ -128,6 +131,7 @@ public class Trader {
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e.getType() != EntityType.VILLAGER || !e.isAlive()) continue;
             if (e instanceof LivingEntity l && l.isBaby()) continue;
+            if (farmerOnly && !(e instanceof Villager v && v.getVillagerData().profession().is(VillagerProfession.FARMER))) continue;
             if (skip.getOrDefault(e.getId(), 0L) > now) continue;
             double d = p.distanceTo(e);
             if (d < best) { best = d; target = e; }

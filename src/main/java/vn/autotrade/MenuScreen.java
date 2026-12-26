@@ -33,6 +33,7 @@ public class MenuScreen extends Screen {
             trader.depositAt = trader.depositAt == 64 ? 320 : trader.depositAt == 320 ? 1 : 64;
             rebuildWidgets();
         });
+        add(x, y + 144, "Chỉ Nông dân: " + onOff(trader.farmerOnly), () -> { trader.farmerOnly = !trader.farmerOnly; rebuildWidgets(); });
     }
 
     private static String onOff(boolean b) { return b ? "BẬT" : "TẮT"; }
