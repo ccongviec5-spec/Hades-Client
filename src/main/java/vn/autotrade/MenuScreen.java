@@ -76,7 +76,11 @@ public class MenuScreen extends Screen {
         row(1, "Phím bật", () -> binding ? "Nhấn..." : camKey.getTranslatedKeyMessage().getString(), () -> binding = true);
         row(1, "Tốc độ bay", () -> (int) cam.speed + "",
                 () -> cam.speed = cam.speed >= 24 ? 6 : cam.speed * 2);
-        row(2, "Đang làm", () -> "Sắp có", () -> {});
+        row(2, "Chọn item", () -> trader.ahItems.size() + " loại",
+                () -> minecraft.setScreen(new AhScreen(trader, this)));
+        row(2, "Giá tối đa", () -> "$" + trader.ahMax,
+                () -> trader.ahMax = trader.ahMax >= 500 ? 1 : trader.ahMax == 1 ? 10 : trader.ahMax == 10 ? 100 : 500);
+        row(2, "Săn ngay 30s", () -> "▶", () -> { cam.off(); trader.huntNow(); onClose(); });
     }
 
     private static boolean over(double mx, double my, int x, int y, int w, int h) {
@@ -92,7 +96,9 @@ public class MenuScreen extends Screen {
         double mx = event.x(), my = event.y();
         for (int i = 0; i < 3; i++) {
             if (!over(mx, my, colX(i), top + 36, COL, 22)) continue;
-            if (event.button() == 1 || i == 2) {
+            if (i == 2 && event.button() == 0) {
+                trader.autoAh = !trader.autoAh;
+            } else if (event.button() == 1) {
                 open[i] = !open[i];
                 binding = false;
                 build();
@@ -255,7 +261,7 @@ public class MenuScreen extends Screen {
         bubble(g);
         String[] names = {"Auto Trade", "Free Cam", "Auto AH"};
         Item[] icons = {Items.EMERALD, Items.ENDER_EYE, Items.GOLD_BLOCK};
-        boolean[] on = {trader.running, cam.on(), false};
+        boolean[] on = {trader.running, cam.on(), trader.autoAh};
         for (int i = 0; i < 3; i++) {
             int x = colX(i), y = top + 36;
             box(g, x, y, COL, 22, on[i] ? FIRE : HOVER);

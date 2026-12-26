@@ -1,6 +1,12 @@
 package vn.autotrade;
 
 import java.io.IOException;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.component.DataComponents;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.fabricmc.loader.api.FabricLoader;
@@ -47,7 +53,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 public class Trader {
-    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, TAKE, SHOP, TRIM, EAT }
+    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, TAKE, SHOP, TRIM, EAT, AH }
 
     private static final double RANGE = 32;           // tìm dân làng trong 32 block
 
@@ -74,6 +80,10 @@ public class Trader {
     private long progressAt, lastFrame;
     private boolean turning, eating, boughtFood;
     public boolean autoEat = true, sprint = true;
+    public boolean autoAh;                                 // săn đồ rẻ trên /ah lúc nghỉ
+    public int ahMax = 1;                                  // giá cao nhất chịu mua
+    public final Set<String> ahItems = loadAh();
+    private int ahTries;
     private long eatAt;
     private int foodTries;
     private float wantYaw, wantPitch;
@@ -100,6 +110,7 @@ public class Trader {
             case SHOP -> "Đang mua trong shop";
             case TRIM -> "Đang bán đồ dư (/sell)";
             case EAT -> "Đang mua / ăn cà rốt vàng";
+            case AH -> "Đang săn /ah giá ≤ $" + ahMax;
         };
     }
 
@@ -199,6 +210,92 @@ public class Trader {
         }
     }
 
+    public void huntNow() {
+        if (!running) start();
+        autoAh = true;
+        roundWait = now + 20 * 30;
+        go(State.FIND);
+    }
+
+    private static Path ahFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("hades-ah.txt");
+    }
+
+    private static Set<String> loadAh() {
+        Set<String> set = new HashSet<>();
+        try {
+            if (Files.exists(ahFile())) set.addAll(Files.readAllLines(ahFile()));
+        } catch (IOException e) {
+            // không đọc được thì bắt đầu với danh sách trống
+        }
+        return set;
+    }
+
+    public void toggleAhItem(String id) {
+        if (!ahItems.remove(id)) ahItems.add(id);
+        try {
+            Files.write(ahFile(), ahItems);
+        } catch (IOException e) {
+            say(Minecraft.getInstance(), "Không lưu được danh sách /ah");
+        }
+    }
+
+    private static final Pattern PRICE = Pattern.compile("\\$\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([KkᴋMmᴍBbʙ]?)\\s*");
+
+    /** Giá đọc từ mô tả; -1 nếu không chắc chắn (khi đó không bao giờ bấm). */
+    private static double price(ItemStack stack) {
+        ItemLore lore = stack.get(DataComponents.LORE);
+        if (lore == null) return -1;
+        double found = -1;
+        for (Component line : lore.lines()) {
+            String text = line.getString().replaceAll("§.", "").replace(",", "");
+            int at = text.indexOf('$');
+            if (at < 0) continue;
+            Matcher m = PRICE.matcher(text.substring(at));
+            if (!m.matches()) return -1;
+            double value = Double.parseDouble(m.group(1));
+            String unit = m.group(2);
+            if (!unit.isEmpty()) value *= "Kkᴋ".contains(unit) ? 1e3 : "Mmᴍ".contains(unit) ? 1e6 : 1e9;
+            found = Math.max(found, value); // lấy giá cao nhất để tránh mô tả giả
+        }
+        return found;
+    }
+
+    // giá dưới ngưỡng mua nhanh của server thì bấm một lần là mua
+    private void auction(Minecraft mc, LocalPlayer p) {
+        if (now >= roundWait || p.getInventory().getFreeSlot() < 0) {
+            p.closeContainer();
+            go(State.FIND);
+            return;
+        }
+        if (!(p.containerMenu instanceof ChestMenu menu) || menu.getRowCount() != 6) {
+            if (ahTries > 0 && timer < 40) return;
+            if (++ahTries > 5) { say(mc, "Không mở được /ah"); roundWait = now; return; }
+            p.closeContainer();
+            p.connection.sendCommand("ah");
+            timer = 0;
+            return;
+        }
+        if (timer < 10) return;
+        for (int i = 0; i < 45; i++) {
+            ItemStack s = menu.getSlot(i).getItem();
+            if (s.isEmpty() || !ahItems.contains(BuiltInRegistries.ITEM.getKey(s.getItem()).toString())) continue;
+            if (s.getItem() instanceof BlockItem b && b.getBlock() instanceof ShulkerBoxBlock) continue;
+            double cost = price(s);
+            if (cost < 0 || cost > ahMax) continue;
+            click(mc, p, menu, i);
+            say(mc, "Bấm mua " + s.getHoverName().getString() + " x" + s.getCount() + " giá $" + (int) cost);
+            ahTries = 0;
+            timer = -10;
+            return;
+        }
+        if (timer > 50) { // đóng rồi mở lại để làm mới danh sách
+            p.closeContainer();
+            ahTries = 0;
+            timer = 0;
+        }
+    }
+
     public void forgetBoxes() {
         checked.clear();
         pumpkinBoxes.clear();
@@ -270,6 +367,7 @@ public class Trader {
             case DEPOSIT -> deposit(mc, p);
             case TAKE -> take(mc, p);
             case EAT -> eat(mc, p);
+            case AH -> auction(mc, p);
             case TRADING -> trade(mc, p);
             case SHOP -> buy(mc, p);
             case TRIM -> sell(mc, p);
@@ -369,7 +467,13 @@ public class Trader {
         }
         boolean low = autoShop && (carrot && count(p, Items.CARROT) < 26 || potato && count(p, Items.POTATO) < 26);
         if (low || crops + pumpkins == 0) { shop(mc, p); return; }
-        if (now < roundWait) return;
+        if (now < roundWait) { // đang nghỉ: đi săn /ah
+            if (autoAh && !ahItems.isEmpty() && p.getInventory().getFreeSlot() >= 0) {
+                ahTries = 0;
+                go(State.AH);
+            }
+            return;
+        }
         toChest = false;
         tries = 0;
         target = null;
