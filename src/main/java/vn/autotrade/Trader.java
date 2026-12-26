@@ -47,6 +47,9 @@ public class Trader {
     private boolean toChest, openingChest;
     private int tries, step, stepTicks, repaths;
     private List<BlockPos> path;
+    private boolean qtySet;
+    private int buyFails, lastBought = -1;
+    private Item buying;
 
     private State state = State.FIND;
     private Entity target;
@@ -109,11 +112,7 @@ public class Trader {
             case OPENING -> opening(mc, p);
             case DEPOSIT -> deposit(mc, p);
             case TRADING -> trade(mc, p);
-            case SHOP -> {
-                // chờ bạn mua xong và đóng shop
-                if (timer > 60 && mc.screen == null && (count(p, Items.CARROT) >= 26 && carrot
-                        || count(p, Items.POTATO) >= 26 && potato)) go(State.FIND);
-            }
+            case SHOP -> buy(mc, p);
         }
     }
 
@@ -127,7 +126,8 @@ public class Trader {
             go(State.WALK);
             return;
         }
-        if (crops == 0) { shop(mc, p); return; }
+        boolean low = autoShop && (carrot && count(p, Items.CARROT) < 26 || potato && count(p, Items.POTATO) < 26);
+        if (crops == 0 || low) { shop(mc, p); return; }
         toChest = false;
         tries = 0;
         target = null;
@@ -314,8 +314,90 @@ public class Trader {
         p.closeContainer();
         if (!autoShop) { stop(mc, "Hết cà rốt / khoai tây. Đã dừng."); return; }
         p.connection.sendCommand("shop open food");
-        say(mc, "Hết hàng: mua thêm rồi đóng shop, mod sẽ chạy tiếp");
+        qtySet = false;
+        buyFails = 0;
+        lastBought = -1;
+        buying = null;
         go(State.SHOP);
+    }
+
+    /** Số stack cho mỗi loại: nửa túi đồ, chừa 2 ô trống để nhận ngọc. */
+    private int stacksEach(LocalPlayer p) {
+        int usable = -2;
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = p.getInventory().getItem(i);
+            if (s.isEmpty() || carrot && s.getItem() == Items.CARROT || potato && s.getItem() == Items.POTATO) usable++;
+        }
+        return Math.max(0, usable / (carrot && potato ? 2 : 1));
+    }
+
+    private boolean wants(LocalPlayer p, Item item, int each) {
+        int have = count(p, item);
+        return have <= (each - 1) * 64 || have < 26;
+    }
+
+    private void buy(Minecraft mc, LocalPlayer p) {
+        if (timer < 10) return;
+        int each = stacksEach(p);
+        Item want = carrot && wants(p, Items.CARROT, each) ? Items.CARROT
+                : potato && wants(p, Items.POTATO, each) ? Items.POTATO : null;
+        if (each == 0) { closeAndStop(mc, p, "Túi đồ không còn chỗ để mua. Đã dừng."); return; }
+        if (want == null) {
+            p.closeContainer();
+            say(mc, "Đã mua xong, đi trade tiếp");
+            go(State.FIND);
+            return;
+        }
+        if (!(p.containerMenu instanceof ChestMenu menu)) {
+            if (timer < 40) return;
+            if (++buyFails > 5) { stop(mc, "Không mở được shop. Đã dừng."); return; }
+            p.connection.sendCommand("shop open food");
+            qtySet = false;
+            timer = 0;
+            return;
+        }
+        timer = 0;
+        if (menu.getRowCount() < 3) return;
+        Item shown = menu.getSlot(13).getItem().getItem();
+        if (shown == Items.CARROT || shown == Items.POTATO) { // bảng "Mua ..."
+            if (shown != want) { click(mc, p, menu, 21); qtySet = false; return; }
+            if (!qtySet) {
+                String name = menu.getSlot(17).getItem().getHoverName().getString();
+                if (!name.contains("64")) {
+                    closeAndStop(mc, p, "Nút lạ, chưa mua gì. Ô 15: "
+                            + menu.getSlot(15).getItem().getHoverName().getString()
+                            + " | ô 16: " + menu.getSlot(16).getItem().getHoverName().getString()
+                            + " | ô 17: " + name);
+                    return;
+                }
+                click(mc, p, menu, 17);
+                qtySet = true;
+                return;
+            }
+            int have = count(p, want);
+            if (buying == want && have <= lastBought) {
+                if (++buyFails > 3) { closeAndStop(mc, p, "Mua không được (hết tiền?). Đã dừng."); return; }
+            } else {
+                buyFails = 0;
+            }
+            buying = want;
+            lastBought = have;
+            click(mc, p, menu, 23); // ✓ xác nhận
+            qtySet = false;
+            return;
+        }
+        for (int i = 9; i < 18; i++) { // trang chính của shop food
+            if (menu.getSlot(i).getItem().is(want)) { click(mc, p, menu, i); return; }
+        }
+    }
+
+    private void click(Minecraft mc, LocalPlayer p, ChestMenu menu, int slot) {
+        mc.gameMode.handleInventoryMouseClick(menu.containerId, slot, 0, ClickType.PICKUP, p);
+    }
+
+    private void closeAndStop(Minecraft mc, LocalPlayer p, String why) {
+        p.closeContainer();
+        stop(mc, why);
     }
 
     private void done(Minecraft mc, LocalPlayer p) {
