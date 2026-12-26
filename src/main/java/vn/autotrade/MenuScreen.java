@@ -45,6 +45,7 @@ public class MenuScreen extends Screen {
             card(1, Items.POTATO, "Khoai tây", null, () -> trader.potato, () -> trader.potato = !trader.potato);
             card(2, Items.PUMPKIN, "Bí ngô", null, () -> trader.pumpkin, () -> trader.pumpkin = !trader.pumpkin);
             card(3, Items.WHEAT, "Chỉ Nông dân", null, () -> trader.farmerOnly, () -> trader.farmerOnly = !trader.farmerOnly);
+            card(5, Items.GOLDEN_CARROT, "Tự ăn", null, () -> trader.autoEat, () -> trader.autoEat = !trader.autoEat);
             card(4, Items.CLOCK, "Tốc độ", () -> trader.delay == 2 ? "Cực nhanh" : trader.delay == 3 ? "Nhanh" : trader.delay == 5 ? "Vừa" : "Chậm", null,
                     () -> trader.delay = trader.delay == 2 ? 3 : trader.delay == 3 ? 5 : trader.delay == 5 ? 8 : 2);
         } else if (tab == 1) {
@@ -135,6 +136,49 @@ public class MenuScreen extends Screen {
         g.drawString(font, "Mùa " + SEASONS[s], left + 8, top + H - 14, GOLD, true);
     }
 
+    // mây trôi, đồi nhấp nhô và lời thoại của mèo
+    private void scenery(GuiGraphics g) {
+        long t = System.currentTimeMillis();
+        for (int i = 0; i < 3; i++) {
+            int x = left + 4 + (int) ((t / (60 + i * 25) + i * 110) % (W - 44));
+            int y = top + 30 + i * 46;
+            box(g, x, y + 5, 36, 9, 0x40FFFFFF);
+            box(g, x + 6, y, 16, 12, 0x40FFFFFF);
+            box(g, x + 18, y + 3, 13, 9, 0x40FFFFFF);
+        }
+        for (int x = 82; x < W - 3; x += 3) {
+            int far = (int) (16 + 9 * Math.sin(x / 31.0) + 4 * Math.sin(x / 11.0 + t / 1800.0));
+            int near = (int) (9 + 5 * Math.sin(x / 19.0 + 2));
+            g.fill(left + x, top + H - 2 - far, left + x + 3, top + H - 2, 0x50302860);
+            g.fill(left + x, top + H - 2 - near, left + x + 3, top + H - 2, 0x80201A48);
+        }
+    }
+
+    private void bubble(GuiGraphics g) {
+        String[] lines = {"meo~", "chill nha", "trade thôi!", "zzz...", "♪ ♫"};
+        long t = System.currentTimeMillis();
+        String s = lines[(int) (t / 3500 % lines.length)];
+        int y = top + H - 70 + (int) (2 * Math.sin(t / 500.0));
+        int w = font.width(s) + 8;
+        box(g, left + 40 - w / 2, y, w, 13, 0xF0FDF6FF);
+        g.fill(left + 37, y + 13, left + 41, y + 15, 0xF0FDF6FF);
+        g.drawString(font, s, left + 44 - w / 2, y + 3, 0xFF3A2F63, false);
+    }
+
+    // chữ tiêu đề nhảy sóng, đổi màu
+    private void title(GuiGraphics g) {
+        String s = "Hades Client";
+        long t = System.currentTimeMillis();
+        int x = left + 30;
+        for (int i = 0; i < s.length(); i++) {
+            String c = s.substring(i, i + 1);
+            int y = top + 9 + (int) Math.round(1.6 * Math.sin(t / 220.0 - i * 0.6));
+            float f = (float) (0.5 + 0.5 * Math.sin(t / 500.0 + i * 0.5));
+            g.drawString(font, c, x, y, mix(FIRE, GOLD, f), true);
+            x += font.width(c);
+        }
+    }
+
     // chú mèo ngồi vẫy đuôi, chớp mắt
     private void cat(GuiGraphics g) {
         long t = System.currentTimeMillis();
@@ -158,9 +202,10 @@ public class MenuScreen extends Screen {
         box(g, left - 2, top - 2, W + 4, H + 4, FIRE);
         box(g, left, top, W, H, BG);
         sky(g);
+        scenery(g);
         g.fill(left, top + 2, left + 80, top + H - 2, SIDE);
         g.renderItem(new ItemStack(Items.PINK_PETALS), left + 8, top + 9);
-        g.drawString(font, "Hades Client", left + 30, top + 9, FIRE, true);
+        title(g);
         g.drawString(font, "✦ By Hadesior ✦", left + 30, top + 20, GOLD, false);
         g.drawString(font, trader.running ? "● Đang chạy" : "● Đang dừng", left + W - 76, top + 14,
                 trader.running ? 0xFF6BE38B : DIM, false);
@@ -172,6 +217,7 @@ public class MenuScreen extends Screen {
             g.drawString(font, TABS[i], left + 14, y + 6, i == tab ? TEXT : DIM, false);
         }
         cat(g);
+        bubble(g);
         for (Card c : cards) {
             boolean on = c.on != null && c.on.get();
             box(g, c.x, c.y, c.w, 40, on ? FIRE : HOVER);

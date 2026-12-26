@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -42,7 +43,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 public class Trader {
-    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, TAKE, SHOP, TRIM }
+    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, TAKE, SHOP, TRIM, EAT }
 
     private static final double RANGE = 32;           // tìm dân làng trong 32 block
 
@@ -66,7 +67,10 @@ public class Trader {
     private BlockPos pumpkinBox;                            // rương đã từng có bí ngô
     private int boxMiss, sellTries;
     private long progressAt, lastFrame;
-    private boolean turning;
+    private boolean turning, eating, boughtFood;
+    public boolean autoEat = true;
+    private long eatAt;
+    private int foodTries;
     private float wantYaw, wantPitch;
     private int buyFails, lastBought = -1;
     private Item buying;
@@ -90,6 +94,7 @@ public class Trader {
             case TAKE -> "Đang lấy bí ngô";
             case SHOP -> "Đang mua trong shop";
             case TRIM -> "Đang bán đồ dư (/sell)";
+            case EAT -> "Đang mua / ăn cà rốt vàng";
         };
     }
 
@@ -159,6 +164,8 @@ public class Trader {
     }
 
     public void start() {
+        Minecraft.getInstance().options.pauseOnLostFocus = false; // chuyển cửa sổ vẫn chạy
+        eating = false;
         stopAfterTrim = false;
         running = true;
         skip.clear();
@@ -209,15 +216,84 @@ public class Trader {
             case OPENING -> opening(mc, p);
             case DEPOSIT -> deposit(mc, p);
             case TAKE -> take(mc, p);
+            case EAT -> eat(mc, p);
             case TRADING -> trade(mc, p);
             case SHOP -> buy(mc, p);
             case TRIM -> sell(mc, p);
         }
     }
 
+    // hết đồ ăn thì mua đúng 1 cà rốt vàng rồi ăn
+    private void eat(Minecraft mc, LocalPlayer p) {
+        if (p.getFoodData().getFoodLevel() > 14) { endEat(mc, p); return; }
+        int slot = -1;
+        for (int i = 0; i < 36; i++) {
+            if (p.getInventory().getItem(i).is(Items.GOLDEN_CARROT)) { slot = i; break; }
+        }
+        if (slot < 0) {
+            if (timer < 8) return;
+            if (p.containerMenu instanceof ChestMenu menu && menu.getRowCount() >= 3) {
+                if (menu.getSlot(13).getItem().is(Items.GOLDEN_CARROT)) {
+                    if (!boughtFood) {
+                        click(mc, p, menu, 23);
+                        boughtFood = true;
+                        timer = 0;
+                    } else if (timer > 60) {
+                        giveUpEat(mc, p, "Không mua được cà rốt vàng (hết tiền / hết chỗ?)");
+                    }
+                    return;
+                }
+                for (int i = 9; i < 18; i++) {
+                    if (menu.getSlot(i).getItem().is(Items.GOLDEN_CARROT)) { click(mc, p, menu, i); timer = 0; return; }
+                }
+            }
+            if (foodTries == 0 || timer > 60) {
+                if (++foodTries > 3) { giveUpEat(mc, p, "Không mua được cà rốt vàng"); return; }
+                p.closeContainer();
+                p.connection.sendCommand("shop food");
+                boughtFood = false;
+                timer = 0;
+            }
+            return;
+        }
+        if (p.containerMenu != p.inventoryMenu) { p.closeContainer(); timer = 0; return; }
+        if (slot > 8) { // chuyển lên thanh tay
+            if (timer < 5) return;
+            mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, slot,
+                    p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
+            timer = 0;
+            return;
+        }
+        p.getInventory().setSelectedSlot(slot);
+        turn(p, p.getYRot(), -80f); // nhìn lên trời để không bấm nhầm dân làng
+        if (timer < 8) return;
+        eating = true;
+        mc.options.keyUse.setDown(true);
+        if (!p.isUsingItem() && timer % 10 == 0) mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
+        if (timer > 200) giveUpEat(mc, p, "Không ăn được");
+    }
+
+    private void endEat(Minecraft mc, LocalPlayer p) {
+        release(mc);
+        if (p.containerMenu != p.inventoryMenu) p.closeContainer();
+        go(State.FIND);
+    }
+
+    private void giveUpEat(Minecraft mc, LocalPlayer p, String why) {
+        say(mc, why + ", 1 phút nữa thử lại");
+        eatAt = now + 20 * 60;
+        endEat(mc, p);
+    }
+
     private void find(Minecraft mc, LocalPlayer p) {
-        if (mc.screen != null || timer < 10) return;
+        if (mc.screen instanceof AbstractContainerScreen<?> || timer < 10) return;
         int crops = (carrot ? count(p, Items.CARROT) : 0) + (potato ? count(p, Items.POTATO) : 0);
+        if (autoEat && p.getFoodData().getFoodLevel() <= 14 && now >= eatAt) { // mất 3 đùi gà
+            foodTries = 0;
+            boughtFood = false;
+            go(State.EAT);
+            return;
+        }
         int pumpkins = pumpkin ? count(p, Items.PUMPKIN) : 0;
         int emeralds = count(p, Items.EMERALD);
         if (chest != null && emeralds >= depositAt) {
@@ -335,14 +411,14 @@ public class Trader {
         lastFrame = t;
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
-        if (p == null || !running || !turning || mc.screen != null) return;
+        if (p == null || !running || !turning || mc.screen instanceof AbstractContainerScreen<?>) return;
         float k = 1f - (float) Math.exp(-dt * 16f);
         p.setYRot(p.getYRot() + Mth.wrapDegrees(wantYaw - p.getYRot()) * k);
         p.setXRot(p.getXRot() + (wantPitch - p.getXRot()) * k);
     }
 
     private void walk(Minecraft mc, LocalPlayer p) {
-        if (mc.screen != null) { release(mc); timer = 0; return; }
+        if (mc.screen instanceof AbstractContainerScreen<?>) { release(mc); timer = 0; return; }
         if (!toChest && !target.isAlive()) { done(mc, p); return; }
         if (timer > (toChest ? 800 : 400)) {
             if (toChest) { boxFailed(mc, "Không đi tới được rương"); return; }
@@ -527,10 +603,10 @@ public class Trader {
 
     /** Số stack cho mỗi loại: nửa túi đồ, chừa 2 ô trống để nhận ngọc. */
     private int stacksEach(LocalPlayer p) {
-        int usable = -(depositAt / 64 + 1) - (pumpkin ? 1 : 0); // chừa ô cho ngọc và bí ngô
+        int usable = -(depositAt / 64 + 1) - (pumpkin ? 1 : 0) - (autoEat ? 1 : 0); // chừa ô cho ngọc và bí ngô
         for (int i = 0; i < 36; i++) {
             ItemStack s = p.getInventory().getItem(i);
-            if (s.isEmpty() || s.getItem() == Items.EMERALD || pumpkin && s.getItem() == Items.PUMPKIN || carrot && s.getItem() == Items.CARROT || potato && s.getItem() == Items.POTATO) usable++;
+            if (s.isEmpty() || s.getItem() == Items.EMERALD || autoEat && s.getItem() == Items.GOLDEN_CARROT || pumpkin && s.getItem() == Items.PUMPKIN || carrot && s.getItem() == Items.CARROT || potato && s.getItem() == Items.POTATO) usable++;
         }
         return Math.max(0, usable / (carrot && potato ? 2 : 1));
     }
@@ -671,7 +747,11 @@ public class Trader {
         return n;
     }
 
-    private static void release(Minecraft mc) {
+    private void release(Minecraft mc) {
+        if (eating) {
+            mc.options.keyUse.setDown(false);
+            eating = false;
+        }
         mc.options.keyUp.setDown(false);
         mc.options.keyJump.setDown(false);
     }
