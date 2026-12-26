@@ -1,12 +1,29 @@
 package vn.autotrade;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
+/** Menu "Hades": nền tối, viền lửa. By Hadesior. */
 public class MenuScreen extends Screen {
+    private static final int BG = 0xF0141019, SIDE = 0xFF1D1726, CARD = 0xFF282033, HOVER = 0xFF352A45;
+    private static final int FIRE = 0xFFFF7A29, GOLD = 0xFFFFC857, TEXT = 0xFFF4EEFF, DIM = 0xFF9C8FB0;
+    private static final int W = 320, H = 204;
+    private static final String[] TABS = {"Trade", "Mua & Bán", "Rương"};
+    private static int tab;
+
+    private record Card(int x, int y, int w, Item icon, String name, Supplier<String> info, Supplier<Boolean> on) {}
+
     private final Trader trader;
+    private final List<Card> cards = new ArrayList<>();
+    private int left, top;
 
     public MenuScreen(Trader trader) {
         super(Component.literal("Auto Trade"));
@@ -15,39 +32,96 @@ public class MenuScreen extends Screen {
 
     @Override
     protected void init() {
-        int x = width / 2 - 100;
-        int y = height / 2 - 110;
-        add(x, y, trader.running ? "Dừng" : "Bắt đầu", () -> {
+        left = (width - W) / 2;
+        top = (height - H) / 2;
+        cards.clear();
+        for (int i = 0; i < TABS.length; i++) {
+            int t = i;
+            hit(left + 6, top + 40 + i * 24, 68, 20, () -> { tab = t; rebuildWidgets(); });
+        }
+        if (tab == 0) {
+            card(0, Items.CARROT, "Cà rốt", null, () -> trader.carrot, () -> trader.carrot = !trader.carrot);
+            card(1, Items.POTATO, "Khoai tây", null, () -> trader.potato, () -> trader.potato = !trader.potato);
+            card(2, Items.PUMPKIN, "Bí ngô", null, () -> trader.pumpkin, () -> trader.pumpkin = !trader.pumpkin);
+            card(3, Items.WHEAT, "Chỉ Nông dân", null, () -> trader.farmerOnly, () -> trader.farmerOnly = !trader.farmerOnly);
+            card(4, Items.CLOCK, "Tốc độ", () -> trader.delay == 2 ? "Nhanh" : trader.delay == 4 ? "Vừa" : "Chậm", null,
+                    () -> trader.delay = trader.delay == 2 ? 4 : trader.delay == 4 ? 8 : 2);
+        } else if (tab == 1) {
+            card(0, Items.EMERALD, "Tự mua shop", null, () -> trader.autoShop, () -> trader.autoShop = !trader.autoShop);
+            card(1, Items.GOLD_INGOT, "Bán đồ dư", () -> "Bấm để /sell", null, () -> { trader.trimNow(); onClose(); });
+        } else {
+            card(0, Items.CHEST, "Cất khi đủ", () -> trader.depositAt + " ngọc", null,
+                    () -> trader.depositAt = trader.depositAt >= 320 ? 64 : trader.depositAt == 64 ? 128
+                            : trader.depositAt == 128 ? 256 : 320);
+            card(1, Items.SHULKER_BOX, "Quên rương", () -> "Tìm bí lại", null, trader::forgetBoxes);
+            card(2, Items.STICK, "Rương ngọc", () -> trader.chest == null ? "Chưa đánh dấu" : trader.chest.toShortString(),
+                    null, () -> {});
+        }
+        hit(left + 86, top + H - 28, W - 94, 22, () -> {
             if (trader.running) trader.stop(minecraft, "Đã dừng");
             else trader.start();
             onClose();
         });
-        add(x, y + 24, "Cà rốt: " + onOff(trader.carrot), () -> { trader.carrot = !trader.carrot; rebuildWidgets(); });
-        add(x, y + 48, "Khoai tây: " + onOff(trader.potato), () -> { trader.potato = !trader.potato; rebuildWidgets(); });
-        add(x, y + 72, "Tự mở /shop khi hết: " + onOff(trader.autoShop), () -> { trader.autoShop = !trader.autoShop; rebuildWidgets(); });
-        add(x, y + 96, "Tốc độ: " + (trader.delay == 2 ? "Nhanh" : trader.delay == 4 ? "Vừa" : "Chậm"), () -> {
-            trader.delay = trader.delay == 2 ? 4 : trader.delay == 4 ? 8 : 2;
-            rebuildWidgets();
-        });
-        add(x, y + 120, "Cất rương khi đủ: " + trader.depositAt + " ngọc", () -> {
-            trader.depositAt = trader.depositAt == 64 ? 320 : trader.depositAt == 320 ? 1 : 64;
-            rebuildWidgets();
-        });
-        add(x, y + 144, "Chỉ Nông dân: " + onOff(trader.farmerOnly), () -> { trader.farmerOnly = !trader.farmerOnly; rebuildWidgets(); });
-        add(x, y + 192, "Bí ngô: " + onOff(trader.pumpkin), () -> { trader.pumpkin = !trader.pumpkin; rebuildWidgets(); });
-        add(x, y + 168, "Vứt đồ dư ngay", () -> { trader.trimNow(); onClose(); });
     }
 
-    private static String onOff(boolean b) { return b ? "BẬT" : "TẮT"; }
+    private void card(int i, Item icon, String name, Supplier<String> info, Supplier<Boolean> on, Runnable click) {
+        int x = left + 86 + (i % 2) * 115;
+        int y = top + 40 + (i / 2) * 44;
+        cards.add(new Card(x, y, 111, icon, name, info, on));
+        hit(x, y, 111, 40, click);
+    }
 
-    private void add(int x, int y, String label, Runnable action) {
-        addRenderableWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x, y, 200, 20).build());
+    // nút vô hình: chỉ nhận chuột, phần nhìn thấy tự vẽ trong render
+    private void hit(int x, int y, int w, int h, Runnable action) {
+        addWidget(Button.builder(Component.empty(), b -> action.run()).bounds(x, y, w, h).build());
+    }
+
+    private static boolean over(int mx, int my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    // hình chữ nhật bo góc
+    private static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
+        g.fill(x + 2, y, x + w - 2, y + h, color);
+        g.fill(x, y + 2, x + 2, y + h - 2, color);
+        g.fill(x + w - 2, y + 2, x + w, y + h - 2, color);
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        super.render(g, mouseX, mouseY, delta);
-        g.drawCenteredString(font, title, width / 2, height / 2 - 122, 0xFFFFFFFF);
+    public void render(GuiGraphics g, int mx, int my, float delta) {
+        box(g, left - 2, top - 2, W + 4, H + 4, FIRE);
+        box(g, left, top, W, H, BG);
+        g.fill(left, top + 2, left + 80, top + H - 2, SIDE);
+        g.renderItem(new ItemStack(Items.BLAZE_POWDER), left + 8, top + 9);
+        g.drawString(font, "HADES TRADE", left + 30, top + 9, FIRE, true);
+        g.drawString(font, "By Hadesior", left + 30, top + 20, GOLD, false);
+        g.drawString(font, trader.running ? "● Đang chạy" : "● Đang dừng", left + W - 76, top + 14,
+                trader.running ? 0xFF6BE38B : DIM, false);
+        g.fill(left + 86, top + 33, left + W - 8, top + 34, FIRE);
+        for (int i = 0; i < TABS.length; i++) {
+            int y = top + 40 + i * 24;
+            if (i == tab || over(mx, my, left + 6, y, 68, 20)) box(g, left + 6, y, 68, 20, i == tab ? HOVER : CARD);
+            if (i == tab) g.fill(left + 6, y + 4, left + 8, y + 16, FIRE);
+            g.drawString(font, TABS[i], left + 14, y + 6, i == tab ? TEXT : DIM, false);
+        }
+        for (Card c : cards) {
+            boolean on = c.on != null && c.on.get();
+            box(g, c.x, c.y, c.w, 40, on ? FIRE : HOVER);
+            box(g, c.x + 1, c.y + 1, c.w - 2, 38, over(mx, my, c.x, c.y, c.w, 40) ? HOVER : CARD);
+            g.renderItem(new ItemStack(c.icon), c.x + 6, c.y + 5);
+            g.drawString(font, c.name, c.x + 26, c.y + 9, TEXT, false);
+            if (c.on != null) { // công tắc
+                box(g, c.x + c.w - 28, c.y + 25, 22, 10, on ? FIRE : 0xFF4A3F5C);
+                int knob = on ? c.x + c.w - 15 : c.x + c.w - 27;
+                box(g, knob, c.y + 26, 8, 8, TEXT);
+                g.drawString(font, on ? "Bật" : "Tắt", c.x + 8, c.y + 26, on ? GOLD : DIM, false);
+            } else {
+                g.drawString(font, c.info.get(), c.x + 8, c.y + 26, GOLD, false);
+            }
+        }
+        boolean hov = over(mx, my, left + 86, top + H - 28, W - 94, 22);
+        box(g, left + 86, top + H - 28, W - 94, 22, trader.running ? (hov ? 0xFFD9465A : 0xFFB8354A) : (hov ? 0xFFFF9447 : FIRE));
+        g.drawCenteredString(font, trader.running ? "■ DỪNG LẠI" : "▶ BẮT ĐẦU", left + 86 + (W - 94) / 2, top + H - 21, TEXT);
     }
 
     @Override
