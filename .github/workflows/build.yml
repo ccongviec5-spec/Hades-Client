@@ -1,5 +1,7 @@
 name: build
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,3 +19,6 @@ jobs:
         with:
           name: autotrade-mod
           path: build/libs/*.jar
+      - run: gh release create "v1.${{ github.run_number }}" build/libs/*.jar --title "Hades Client v1.${{ github.run_number }}" --notes "Minecraft 1.21.11, cần Fabric API. By Hadesior"
+        env:
+          GH_TOKEN: ${{ github.token }}
