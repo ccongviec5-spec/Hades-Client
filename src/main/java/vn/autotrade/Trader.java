@@ -3,6 +3,18 @@ package vn.autotrade;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
@@ -18,18 +30,35 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 public class Trader {
-    private enum State { FIND, WALK, OPENING, TRADING, SHOP }
+    private enum State { FIND, WALK, AIM, OPENING, TRADING, DEPOSIT, SHOP }
 
     private static final double RANGE = 32;           // tìm dân làng trong 32 block
     private static final long SKIP_TICKS = 20 * 300;  // 5 phút sau mới quay lại
 
     public boolean running, carrot = true, potato = true, autoShop = true;
 
+    public int delay = 2;          // số tick giữa các thao tác (2 = nhanh)
+    public int depositAt = 64;     // đủ số ngọc này thì đi cất
+    public BlockPos chest;         // rương đã đánh dấu bằng gậy
+    private boolean toChest, openingChest;
+    private int tries;
+
     private State state = State.FIND;
     private Entity target;
     private long now;
     private int timer, selected = -1, lastCount, stall;
     private final Map<Integer, Long> skip = new HashMap<>();
+
+    public InteractionResult markChest(Player player, Level world, InteractionHand hand, BlockHitResult hit) {
+        if (openingChest || !world.isClientSide() || !player.getItemInHand(hand).is(Items.STICK)) {
+            return InteractionResult.PASS;
+        }
+        Block b = world.getBlockState(hit.getBlockPos()).getBlock();
+        if (!(b instanceof ChestBlock || b instanceof BarrelBlock)) return InteractionResult.PASS;
+        chest = hit.getBlockPos().immutable();
+        say(Minecraft.getInstance(), "Đã đánh dấu rương tại " + chest.toShortString());
+        return InteractionResult.FAIL;
+    }
 
     public void start() {
         running = true;
@@ -60,13 +89,18 @@ public class Trader {
             return;
         }
         timer++;
+        // bạn tự mở bảng trade thì mod cũng trade luôn
+        if ((state == State.FIND || state == State.WALK) && p.containerMenu instanceof MerchantMenu) {
+            release(mc);
+            target = null;
+            go(State.TRADING);
+        }
         switch (state) {
             case FIND -> find(mc, p);
             case WALK -> walk(mc, p);
-            case OPENING -> {
-                if (p.containerMenu instanceof MerchantMenu m && !m.getOffers().isEmpty()) go(State.TRADING);
-                else if (timer > 60) done(mc, p);
-            }
+            case AIM -> aim(mc, p);
+            case OPENING -> opening(mc, p);
+            case DEPOSIT -> deposit(mc, p);
             case TRADING -> trade(mc, p);
             case SHOP -> {
                 // chờ bạn mua xong và đóng shop
@@ -79,7 +113,16 @@ public class Trader {
     private void find(Minecraft mc, LocalPlayer p) {
         if (mc.screen != null || timer < 10) return;
         int crops = (carrot ? count(p, Items.CARROT) : 0) + (potato ? count(p, Items.POTATO) : 0);
+        int emeralds = count(p, Items.EMERALD);
+        if (chest != null && emeralds > 0 && (emeralds >= depositAt || crops == 0)) {
+            toChest = true;
+            tries = 0;
+            go(State.WALK);
+            return;
+        }
         if (crops == 0) { shop(mc, p); return; }
+        toChest = false;
+        tries = 0;
         target = null;
         double best = RANGE;
         for (Entity e : mc.level.entitiesForRendering()) {
@@ -93,28 +136,98 @@ public class Trader {
         else timer = 0;
     }
 
+    private Vec3 goal() {
+        return toChest ? Vec3.atCenterOf(chest) : target.getEyePosition();
+    }
+
+    private void lookAt(LocalPlayer p, Vec3 g) {
+        double dx = g.x - p.getX();
+        double dy = g.y - p.getEyeY();
+        double dz = g.z - p.getZ();
+        p.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
+        p.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+    }
+
     private void walk(Minecraft mc, LocalPlayer p) {
         if (mc.screen != null) { release(mc); timer = 0; return; }
-        if (!target.isAlive() || timer > 200) { done(mc, p); return; }
-        double dx = target.getX() - p.getX();
-        double dz = target.getZ() - p.getZ();
-        double dy = target.getEyeY() - p.getEyeY();
-        double flat = Math.sqrt(dx * dx + dz * dz);
-        p.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
-        p.setXRot((float) -Math.toDegrees(Math.atan2(dy, flat)));
-        if (p.distanceTo(target) > 2.5) {
+        if (!toChest && !target.isAlive()) { done(mc, p); return; }
+        if (timer > (toChest ? 600 : 200)) {
+            if (toChest) { stop(mc, "Không đi tới được rương. Đã dừng."); return; }
+            say(mc, "Không đi tới được dân làng này, bỏ qua");
+            done(mc, p);
+            return;
+        }
+        Vec3 g = goal();
+        lookAt(p, g);
+        double flat = Math.hypot(g.x - p.getX(), g.z - p.getZ());
+        if (flat > 2.3) {
             mc.options.keyUp.setDown(true);
             mc.options.keyJump.setDown(p.horizontalCollision || p.isInWater());
         } else {
             release(mc);
-            mc.gameMode.interact(p, target, InteractionHand.MAIN_HAND);
-            go(State.OPENING);
+            go(State.AIM);
         }
+    }
+
+    // quay mặt, chờ server nhận hướng nhìn rồi mới bấm
+    private void aim(Minecraft mc, LocalPlayer p) {
+        if (!toChest && !target.isAlive()) { done(mc, p); return; }
+        lookAt(p, goal());
+        if (timer < 5) return;
+        tries++;
+        if (toChest) {
+            Vec3 top = Vec3.atCenterOf(chest).add(0, 0.4, 0);
+            openingChest = true;
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(top, Direction.UP, chest, false));
+            openingChest = false;
+        } else {
+            EntityHitResult hit = new EntityHitResult(target, target.position().add(0, target.getBbHeight() * 0.6, 0));
+            InteractionResult r = mc.gameMode.interactAt(p, target, hit, InteractionHand.MAIN_HAND);
+            if (!r.consumesAction()) mc.gameMode.interact(p, target, InteractionHand.MAIN_HAND);
+        }
+        p.swing(InteractionHand.MAIN_HAND);
+        go(State.OPENING);
+    }
+
+    private void opening(Minecraft mc, LocalPlayer p) {
+        if (!toChest && p.containerMenu instanceof MerchantMenu m && !m.getOffers().isEmpty()) {
+            go(State.TRADING);
+        } else if (toChest && p.containerMenu instanceof ChestMenu) {
+            go(State.DEPOSIT);
+        } else if (timer > 30) {
+            if (tries < 3) { go(State.AIM); return; }
+            if (toChest) { stop(mc, "Không mở được rương. Đã dừng."); return; }
+            say(mc, "Bấm 3 lần không mở được dân làng, thử lại sau");
+            done(mc, p);
+            if (target != null) skip.put(target.getId(), now + 200);
+        }
+    }
+
+    private void deposit(Minecraft mc, LocalPlayer p) {
+        if (!(p.containerMenu instanceof ChestMenu menu)) { go(State.FIND); return; }
+        if (timer < Math.max(delay, 3)) return;
+        timer = 0;
+        for (int i = menu.getRowCount() * 9; i < menu.slots.size(); i++) {
+            if (!menu.getSlot(i).getItem().is(Items.EMERALD)) continue;
+            int total = count(p, Items.EMERALD);
+            stall = total == lastCount ? stall + 1 : 0;
+            lastCount = total;
+            if (stall >= 4) {
+                p.closeContainer();
+                stop(mc, "Rương đầy. Đã dừng.");
+                return;
+            }
+            mc.gameMode.handleInventoryMouseClick(menu.containerId, i, 0, ClickType.QUICK_MOVE, p);
+            return;
+        }
+        p.closeContainer();
+        say(mc, "Đã cất ngọc vào rương");
+        go(State.FIND);
     }
 
     private void trade(Minecraft mc, LocalPlayer p) {
         if (!(p.containerMenu instanceof MerchantMenu menu)) { done(mc, p); return; }
-        if (timer < 8) return; // nghỉ giữa các thao tác
+        if (timer < delay) return; // nghỉ giữa các thao tác
         timer = 0;
 
         if (selected >= 0) {
@@ -158,6 +271,15 @@ public class Trader {
     }
 
     private void shop(Minecraft mc, LocalPlayer p) {
+        // còn ngọc thì cất trước, vòng sau mới mở shop
+        if (chest != null && count(p, Items.EMERALD) > 0) {
+            release(mc);
+            p.closeContainer();
+            toChest = true;
+            tries = 0;
+            go(State.WALK);
+            return;
+        }
         release(mc);
         p.closeContainer();
         if (!autoShop) { stop(mc, "Hết cà rốt / khoai tây. Đã dừng."); return; }

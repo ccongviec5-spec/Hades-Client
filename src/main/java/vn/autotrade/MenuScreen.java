@@ -25,6 +25,14 @@ public class MenuScreen extends Screen {
         add(x, y + 24, "Cà rốt: " + onOff(trader.carrot), () -> { trader.carrot = !trader.carrot; rebuildWidgets(); });
         add(x, y + 48, "Khoai tây: " + onOff(trader.potato), () -> { trader.potato = !trader.potato; rebuildWidgets(); });
         add(x, y + 72, "Tự mở /shop khi hết: " + onOff(trader.autoShop), () -> { trader.autoShop = !trader.autoShop; rebuildWidgets(); });
+        add(x, y + 96, "Tốc độ: " + (trader.delay == 2 ? "Nhanh" : trader.delay == 4 ? "Vừa" : "Chậm"), () -> {
+            trader.delay = trader.delay == 2 ? 4 : trader.delay == 4 ? 8 : 2;
+            rebuildWidgets();
+        });
+        add(x, y + 120, "Cất rương khi đủ: " + trader.depositAt + " ngọc", () -> {
+            trader.depositAt = trader.depositAt == 64 ? 320 : trader.depositAt == 320 ? 1 : 64;
+            rebuildWidgets();
+        });
     }
 
     private static String onOff(boolean b) { return b ? "BẬT" : "TẮT"; }
