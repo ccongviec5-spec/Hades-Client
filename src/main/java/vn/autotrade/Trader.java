@@ -1,6 +1,7 @@
 package vn.autotrade;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -44,7 +45,8 @@ public class Trader {
     public BlockPos chest;         // rương đã đánh dấu bằng gậy
     public boolean farmerOnly = true; // chỉ trade với Nông dân
     private boolean toChest, openingChest;
-    private int tries;
+    private int tries, step, stepTicks, repaths;
+    private List<BlockPos> path;
 
     private State state = State.FIND;
     private Entity target;
@@ -80,6 +82,8 @@ public class Trader {
         timer = 0;
         selected = -1;
         stall = 0;
+        path = null;
+        repaths = 0;
     }
 
     public void tick(Minecraft mc) {
@@ -155,22 +159,44 @@ public class Trader {
     private void walk(Minecraft mc, LocalPlayer p) {
         if (mc.screen != null) { release(mc); timer = 0; return; }
         if (!toChest && !target.isAlive()) { done(mc, p); return; }
-        if (timer > (toChest ? 600 : 200)) {
+        if (timer > (toChest ? 800 : 400)) {
             if (toChest) { stop(mc, "Không đi tới được rương. Đã dừng."); return; }
             say(mc, "Không đi tới được dân làng này, bỏ qua");
             done(mc, p);
             return;
         }
-        Vec3 g = goal();
-        lookAt(p, g);
-        double flat = Math.hypot(g.x - p.getX(), g.z - p.getZ());
-        if (flat > 2.3) {
-            mc.options.keyUp.setDown(true);
-            mc.options.keyJump.setDown(p.horizontalCollision || p.isInWater());
-        } else {
+        if (path == null) {
             release(mc);
-            go(State.AIM);
+            path = PathFinder.find(mc.level, p, goal());
+            step = 0;
+            stepTicks = 0;
+            if (path == null) {
+                if (toChest) { stop(mc, "Không tìm được đường tới rương. Đã dừng."); return; }
+                say(mc, "Không có đường tới dân làng này, bỏ qua");
+                done(mc, p);
+                return;
+            }
         }
+        BlockPos node = path.get(step);
+        double dx = node.getX() + 0.5 - p.getX();
+        double dz = node.getZ() + 0.5 - p.getZ();
+        if (Math.hypot(dx, dz) < 0.35 && Math.abs(node.getY() - p.getY()) < 1.2) {
+            stepTicks = 0;
+            if (++step >= path.size()) {
+                release(mc);
+                go(State.AIM);
+            }
+            return;
+        }
+        if (++stepTicks > 40) { // bị kẹt thì tìm đường lại
+            if (++repaths > 3) timer = 10000;
+            path = null;
+            return;
+        }
+        p.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
+        p.setXRot(10f);
+        mc.options.keyUp.setDown(true);
+        mc.options.keyJump.setDown(node.getY() > p.getY() + 0.6 || p.isInWater());
     }
 
     // quay mặt, chờ server nhận hướng nhìn rồi mới bấm
