@@ -11,10 +11,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/** Menu "Hades": nền tối, viền lửa. By Hadesior. */
+/** Menu Hades Client: trời đêm, trăng, sao và hoa anh đào. By Hadesior. */
 public class MenuScreen extends Screen {
-    private static final int BG = 0xF0141019, SIDE = 0xFF1D1726, CARD = 0xFF282033, HOVER = 0xFF352A45;
-    private static final int FIRE = 0xFFFF7A29, GOLD = 0xFFFFC857, TEXT = 0xFFF4EEFF, DIM = 0xFF9C8FB0;
+    private static final int BG = 0xF51A1840, SIDE = 0x80241E4A, CARD = 0xD02C2856, HOVER = 0xE0453C78;
+    private static final int FIRE = 0xFFF29AC4, GOLD = 0xFFFFE3A8, TEXT = 0xFFFDF6FF, DIM = 0xFFB7ACD9;
     private static final int W = 320, H = 204;
     private static final String[] TABS = {"Trade", "Mua & Bán", "Rương"};
     private static int tab;
@@ -26,7 +26,7 @@ public class MenuScreen extends Screen {
     private int left, top;
 
     public MenuScreen(Trader trader) {
-        super(Component.literal("Auto Trade"));
+        super(Component.literal("Hades Client"));
         this.trader = trader;
     }
 
@@ -44,8 +44,8 @@ public class MenuScreen extends Screen {
             card(1, Items.POTATO, "Khoai tây", null, () -> trader.potato, () -> trader.potato = !trader.potato);
             card(2, Items.PUMPKIN, "Bí ngô", null, () -> trader.pumpkin, () -> trader.pumpkin = !trader.pumpkin);
             card(3, Items.WHEAT, "Chỉ Nông dân", null, () -> trader.farmerOnly, () -> trader.farmerOnly = !trader.farmerOnly);
-            card(4, Items.CLOCK, "Tốc độ", () -> trader.delay == 2 ? "Nhanh" : trader.delay == 4 ? "Vừa" : "Chậm", null,
-                    () -> trader.delay = trader.delay == 2 ? 4 : trader.delay == 4 ? 8 : 2);
+            card(4, Items.CLOCK, "Tốc độ", () -> trader.delay == 1 ? "Cực nhanh" : trader.delay == 2 ? "Nhanh" : trader.delay == 4 ? "Vừa" : "Chậm", null,
+                    () -> trader.delay = trader.delay == 8 ? 1 : trader.delay * 2);
         } else if (tab == 1) {
             card(0, Items.EMERALD, "Tự mua shop", null, () -> trader.autoShop, () -> trader.autoShop = !trader.autoShop);
             card(1, Items.GOLD_INGOT, "Bán đồ dư", () -> "Bấm để /sell", null, () -> { trader.trimNow(); onClose(); });
@@ -87,14 +87,34 @@ public class MenuScreen extends Screen {
         g.fill(x + w - 2, y + 2, x + w, y + h - 2, color);
     }
 
+    // trời đêm chuyển màu, trăng, sao lấp lánh và cánh hoa rơi
+    private void sky(GuiGraphics g) {
+        long t = System.currentTimeMillis();
+        g.fillGradient(left + 2, top + 2, left + W - 2, top + H - 2, 0x604B3A8F, 0x70C45C95);
+        for (int i = 0; i < 40; i++) {
+            int x = left + 6 + (i * 73) % (W - 12), y = top + 4 + (i * 41) % (H - 40);
+            int alpha = 60 + (int) (150 * Math.abs(Math.sin(t / 700.0 + i)));
+            g.fill(x, y, x + 1, y + 1, alpha << 24 | 0xFFFFFF);
+        }
+        box(g, left + W - 108, top + 8, 18, 18, 0xFFFFEBC2); // trăng khuyết
+        box(g, left + W - 103, top + 5, 16, 16, 0xFF2A2458);
+        for (int i = 0; i < 14; i++) {
+            int y = top + 4 + (int) ((t / (45 + i * 4) + i * 57) % (H - 10));
+            int x = left + 6 + (int) ((i * 97 + 12 * Math.sin(t / 900.0 + i) + W) % (W - 14));
+            g.fill(x, y, x + 3, y + 2, 0xA0FFB7D5);
+            g.fill(x + 1, y + 2, x + 3, y + 3, 0x80FF8FC0);
+        }
+    }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float delta) {
         box(g, left - 2, top - 2, W + 4, H + 4, FIRE);
         box(g, left, top, W, H, BG);
+        sky(g);
         g.fill(left, top + 2, left + 80, top + H - 2, SIDE);
-        g.renderItem(new ItemStack(Items.BLAZE_POWDER), left + 8, top + 9);
-        g.drawString(font, "HADES TRADE", left + 30, top + 9, FIRE, true);
-        g.drawString(font, "By Hadesior", left + 30, top + 20, GOLD, false);
+        g.renderItem(new ItemStack(Items.PINK_PETALS), left + 8, top + 9);
+        g.drawString(font, "Hades Client", left + 30, top + 9, FIRE, true);
+        g.drawString(font, "✦ By Hadesior ✦", left + 30, top + 20, GOLD, false);
         g.drawString(font, trader.running ? "● Đang chạy" : "● Đang dừng", left + W - 76, top + 14,
                 trader.running ? 0xFF6BE38B : DIM, false);
         g.fill(left + 86, top + 33, left + W - 8, top + 34, FIRE);
@@ -120,7 +140,7 @@ public class MenuScreen extends Screen {
             }
         }
         boolean hov = over(mx, my, left + 86, top + H - 28, W - 94, 22);
-        box(g, left + 86, top + H - 28, W - 94, 22, trader.running ? (hov ? 0xFFD9465A : 0xFFB8354A) : (hov ? 0xFFFF9447 : FIRE));
+        box(g, left + 86, top + H - 28, W - 94, 22, trader.running ? (hov ? 0xFFD9465A : 0xFFB8354A) : (hov ? 0xFFB79CFF : 0xFF9A7BEA));
         g.drawCenteredString(font, trader.running ? "■ DỪNG LẠI" : "▶ BẮT ĐẦU", left + 86 + (W - 94) / 2, top + H - 21, TEXT);
     }
 

@@ -26,6 +26,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -47,7 +48,7 @@ public class Trader {
 
     public boolean running, carrot = true, potato = true, autoShop = true;
 
-    public int delay = 2;          // số tick giữa các thao tác (2 = nhanh)
+    public int delay = 1;          // số tick giữa các thao tác (1 = cực nhanh)
     public int depositAt = 64;     // đủ số ngọc này thì đi cất
     public BlockPos chest;         // rương đã đánh dấu bằng gậy
     public boolean farmerOnly = true; // chỉ trade với Nông dân
@@ -96,7 +97,7 @@ public class Trader {
         boolean recent = System.currentTimeMillis() - lastMsgAt < 8000;
         if (p == null || mc.options.hideGui || !running && !recent) return;
         List<String> lines = new ArrayList<>();
-        lines.add("HADES TRADE");
+        lines.add("✿ HADES CLIENT");
         lines.add(running ? doing() : "Đã dừng");
         lines.add("Cà rốt: " + count(p, Items.CARROT) + "  Khoai: " + count(p, Items.POTATO));
         lines.add("Bí ngô: " + count(p, Items.PUMPKIN) + "  Ngọc: " + count(p, Items.EMERALD) + "/" + depositAt);
@@ -221,7 +222,7 @@ public class Trader {
             checked.clear();
             forgetAt = now + 20 * 300;
         }
-        if (pumpkin && pumpkins < 6 && boxMiss < 3 && p.getInventory().getFreeSlot() >= 0) {
+        if (pumpkin && pumpkins < 6 && p.getInventory().getFreeSlot() >= 0) {
             BlockPos box = findBox(mc, p);
             if (box != null) { walkToBox(box, true); return; }
         }
@@ -267,8 +268,8 @@ public class Trader {
     /** Rương / shulker / thùng gần nhất (trong 8 block) chưa xem. */
     private BlockPos findBox(Minecraft mc, LocalPlayer p) {
         BlockPos at = p.blockPosition(), best = null;
-        if (pumpkinBox != null && !checked.contains(pumpkinBox) && pumpkinBox.distSqr(at) < 200) return pumpkinBox;
-        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-8, -3, -8), at.offset(8, 3, 8))) {
+        if (pumpkinBox != null && !checked.contains(pumpkinBox) && pumpkinBox.distSqr(at) < 400) return pumpkinBox;
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, -3, -12), at.offset(12, 3, 12))) {
             if (pos.equals(chest) || checked.contains(pos)) continue;
             BlockState st = mc.level.getBlockState(pos);
             if (chest != null && st.getBlock() instanceof ChestBlock && st.getValue(ChestBlock.TYPE) != ChestType.SINGLE
@@ -310,8 +311,17 @@ public class Trader {
         double dx = g.x - p.getX();
         double dy = g.y - p.getEyeY();
         double dz = g.z - p.getZ();
-        p.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
-        p.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+        turn(p, (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f,
+                (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+    }
+
+    /** Quay dần về hướng cần nhìn; trả về góc còn lệch. */
+    private float turn(LocalPlayer p, float yaw, float pitch) {
+        float dYaw = Mth.wrapDegrees(yaw - p.getYRot());
+        float step = Mth.clamp(dYaw * 0.6f, -70f, 70f);
+        p.setYRot(p.getYRot() + step);
+        p.setXRot(p.getXRot() + (pitch - p.getXRot()) * 0.5f);
+        return Math.abs(dYaw - step);
     }
 
     private void walk(Minecraft mc, LocalPlayer p) {
@@ -351,9 +361,8 @@ public class Trader {
             path = null;
             return;
         }
-        p.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
-        p.setXRot(10f);
-        mc.options.keyUp.setDown(true);
+        float off = turn(p, (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f, 10f);
+        mc.options.keyUp.setDown(off < 45f); // quay gần đúng hướng rồi mới bước
         mc.options.keyJump.setDown(node.getY() > p.getY() + 0.6 || p.isInWater());
     }
 
@@ -464,6 +473,10 @@ public class Trader {
             menu.setSelectionHint(i);
             menu.tryMoveItems(i);
             p.connection.send(new ServerboundSelectTradePacket(i));
+            if (delay == 1) { // cực nhanh: chọn và lấy trong cùng một tick
+                mc.gameMode.handleInventoryMouseClick(menu.containerId, 2, 0, ClickType.QUICK_MOVE, p);
+                selected = -1;
+            }
             return;
         }
 
@@ -651,6 +664,6 @@ public class Trader {
     private static void say(Minecraft mc, String text) {
         lastMsg = text;
         lastMsgAt = System.currentTimeMillis();
-        if (mc.player != null) mc.player.displayClientMessage(Component.literal("[AutoTrade] " + text), false);
+        if (mc.player != null) mc.player.displayClientMessage(Component.literal("[Hades] " + text), false);
     }
 }

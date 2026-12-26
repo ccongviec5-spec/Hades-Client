@@ -14,7 +14,7 @@ public class AutoTradeMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         KeyMapping menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "Mo menu Auto Trade", InputConstants.Type.KEYSYM,
+                "Mo menu Hades Client", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
         Trader trader = new Trader();
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("autotrade", "status"),
