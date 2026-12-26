@@ -16,7 +16,7 @@ public class MenuScreen extends Screen {
     @Override
     protected void init() {
         int x = width / 2 - 100;
-        int y = height / 2 - 50;
+        int y = height / 2 - 100;
         add(x, y, trader.running ? "Dừng" : "Bắt đầu", () -> {
             if (trader.running) trader.stop(minecraft, "Đã dừng");
             else trader.start();
@@ -34,6 +34,7 @@ public class MenuScreen extends Screen {
             rebuildWidgets();
         });
         add(x, y + 144, "Chỉ Nông dân: " + onOff(trader.farmerOnly), () -> { trader.farmerOnly = !trader.farmerOnly; rebuildWidgets(); });
+        add(x, y + 168, "Vứt đồ dư ngay", () -> { trader.trimNow(); onClose(); });
     }
 
     private static String onOff(boolean b) { return b ? "BẬT" : "TẮT"; }
@@ -45,7 +46,7 @@ public class MenuScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         super.render(g, mouseX, mouseY, delta);
-        g.drawCenteredString(font, title, width / 2, height / 2 - 70, 0xFFFFFFFF);
+        g.drawCenteredString(font, title, width / 2, height / 2 - 115, 0xFFFFFFFF);
     }
 
     @Override

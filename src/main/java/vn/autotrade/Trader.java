@@ -48,6 +48,7 @@ public class Trader {
     private int tries, step, stepTicks, repaths;
     private List<BlockPos> path;
     private int waitTicks;
+    private boolean stopAfterTrim;
     private int buyFails, lastBought = -1;
     private Item buying;
 
@@ -68,7 +69,20 @@ public class Trader {
         return InteractionResult.FAIL;
     }
 
+    public void trimNow() {
+        stopAfterTrim = !running;
+        running = true;
+        go(State.TRIM);
+    }
+
+    private boolean excess(LocalPlayer p) {
+        int each = stacksEach(p);
+        return each > 0 && (carrot && count(p, Items.CARROT) >= (each + 1) * 64
+                || potato && count(p, Items.POTATO) >= (each + 1) * 64);
+    }
+
     public void start() {
+        stopAfterTrim = false;
         running = true;
         skip.clear();
         go(State.FIND);
@@ -127,6 +141,7 @@ public class Trader {
             go(State.WALK);
             return;
         }
+        if (autoShop && excess(p)) { go(State.TRIM); return; }
         boolean low = autoShop && (carrot && count(p, Items.CARROT) < 26 || potato && count(p, Items.POTATO) < 26);
         if (crops == 0 || low) { shop(mc, p); return; }
         toChest = false;
@@ -337,7 +352,12 @@ public class Trader {
     }
 
     private void buy(Minecraft mc, LocalPlayer p) {
-        if (timer < 3) return;
+        if (timer < 5) return;
+        if (excess(p)) { // dư thì vứt trước rồi mới mua tiếp
+            p.closeContainer();
+            go(State.TRIM);
+            return;
+        }
         int each = stacksEach(p);
         Item want = carrot && wants(p, Items.CARROT, each) ? Items.CARROT
                 : potato && wants(p, Items.POTATO, each) ? Items.POTATO : null;
@@ -373,9 +393,11 @@ public class Trader {
                 buying = want;
                 lastBought = have;
                 waitTicks = 0;
-            } else if ((waitTicks += 3) > 80) {
+            } else if ((waitTicks += 5) > 80) {
                 closeAndStop(mc, p, "Mua không được (hết tiền?). Đã dừng.");
                 return;
+            } else if (have > (each - 4) * 64) {
+                return; // gần đủ: chờ hàng về rồi mới bấm tiếp để khỏi mua lố
             }
             click(mc, p, menu, 23); // ✓ xác nhận
             return;
@@ -385,21 +407,39 @@ public class Trader {
         }
     }
 
-    // vứt các stack cà rốt / khoai tây mua dư quá nửa túi
+    // vứt các stack mua dư về phía dân làng (ưu tiên người chưa có nghề)
     private void trim(Minecraft mc, LocalPlayer p) {
-        if (timer < 10 || mc.screen != null) return;
+        if (mc.screen != null) { timer = 0; return; }
         int each = stacksEach(p);
+        Entity villager = throwTarget(mc, p);
+        if (villager != null) {
+            lookAt(p, villager.getEyePosition().add(0, 0.6, 0));
+        }
+        if (timer < 10) return; // chờ server nhận hướng nhìn
         for (int slot = 9; slot < 45; slot++) {
             ItemStack s = p.inventoryMenu.getSlot(slot).getItem();
             Item item = s.getItem();
             if (!(carrot && item == Items.CARROT || potato && item == Items.POTATO)) continue;
-            if (count(p, item) - s.getCount() < each * 64) continue;
+            if (each == 0 || count(p, item) - s.getCount() < each * 64) continue;
             mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, slot, 1, ClickType.THROW, p);
-            timer = 7; // vứt tiếp sau 3 tick
+            timer = 7;
             return;
         }
-        say(mc, "Đã mua xong, đi trade tiếp");
+        if (stopAfterTrim) { stop(mc, "Đã vứt đồ dư"); return; }
         go(State.FIND);
+    }
+
+    private Entity throwTarget(Minecraft mc, LocalPlayer p) {
+        Entity best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (!(e instanceof Villager v) || !v.isAlive() || p.distanceTo(v) > 8) continue;
+            boolean jobless = v.getVillagerData().profession().is(VillagerProfession.NONE)
+                    || v.getVillagerData().profession().is(VillagerProfession.NITWIT);
+            double score = p.distanceTo(v) + (jobless ? 0 : 100);
+            if (score < bestScore) { bestScore = score; best = v; }
+        }
+        return best;
     }
 
     private void click(Minecraft mc, LocalPlayer p, ChestMenu menu, int slot) {
