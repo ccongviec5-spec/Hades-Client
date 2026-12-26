@@ -1,0 +1,22 @@
+package vn.autotrade;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
+import org.lwjgl.glfw.GLFW;
+
+public class AutoTradeMod implements ClientModInitializer {
+    @Override
+    public void onInitializeClient() {
+        KeyMapping menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "Mo menu Auto Trade", InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
+        Trader trader = new Trader();
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            while (menuKey.consumeClick()) mc.setScreen(new MenuScreen(trader));
+            trader.tick(mc);
+        });
+    }
+}

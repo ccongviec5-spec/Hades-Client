@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "autotrade",
+  "version": "1.0.0",
+  "name": "Auto Trade",
+  "environment": "client",
+  "entrypoints": { "client": ["vn.autotrade.AutoTradeMod"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "fabric-api": "*", "java": ">=21" }
+}
