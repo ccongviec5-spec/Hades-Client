@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Supplier;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
@@ -44,11 +45,13 @@ public class MenuScreen extends Screen {
             card(1, Items.POTATO, "Khoai tây", null, () -> trader.potato, () -> trader.potato = !trader.potato);
             card(2, Items.PUMPKIN, "Bí ngô", null, () -> trader.pumpkin, () -> trader.pumpkin = !trader.pumpkin);
             card(3, Items.WHEAT, "Chỉ Nông dân", null, () -> trader.farmerOnly, () -> trader.farmerOnly = !trader.farmerOnly);
-            card(4, Items.CLOCK, "Tốc độ", () -> trader.delay == 1 ? "Cực nhanh" : trader.delay == 2 ? "Nhanh" : trader.delay == 4 ? "Vừa" : "Chậm", null,
-                    () -> trader.delay = trader.delay == 8 ? 1 : trader.delay * 2);
+            card(4, Items.CLOCK, "Tốc độ", () -> trader.delay == 2 ? "Cực nhanh" : trader.delay == 3 ? "Nhanh" : trader.delay == 5 ? "Vừa" : "Chậm", null,
+                    () -> trader.delay = trader.delay == 2 ? 3 : trader.delay == 3 ? 5 : trader.delay == 5 ? 8 : 2);
         } else if (tab == 1) {
             card(0, Items.EMERALD, "Tự mua shop", null, () -> trader.autoShop, () -> trader.autoShop = !trader.autoShop);
             card(1, Items.GOLD_INGOT, "Bán đồ dư", () -> "Bấm để /sell", null, () -> { trader.trimNow(); onClose(); });
+            card(2, Items.JUKEBOX, "Nhạc chill", () -> "Lofi (mở web)", null,
+                    () -> ConfirmLinkScreen.confirmLinkNow(this, "https://www.youtube.com/@LofiGirl/live"));
         } else {
             card(0, Items.CHEST, "Cất khi đủ", () -> trader.depositAt + " ngọc", null,
                     () -> trader.depositAt = trader.depositAt >= 320 ? 64 : trader.depositAt == 64 ? 128
@@ -87,23 +90,67 @@ public class MenuScreen extends Screen {
         g.fill(x + w - 2, y + 2, x + w, y + h - 2, color);
     }
 
-    // trời đêm chuyển màu, trăng, sao lấp lánh và cánh hoa rơi
+    private static final String[] SEASONS = {"Xuân", "Hạ", "Thu", "Đông"};
+    private static final int[] SKY_TOP = {0x704B3A8F, 0x701E6FA8, 0x708A3B2E, 0x70324A7A};
+    private static final int[] SKY_LOW = {0x80E66FA8, 0x802FB89A, 0x80E0913A, 0x809BC4E8};
+
+    private static int mix(int a, int b, float f) {
+        int out = 0;
+        for (int s = 0; s < 32; s += 8) {
+            int x = a >>> s & 255, y = b >>> s & 255;
+            out |= (int) (x + (y - x) * f) << s;
+        }
+        return out;
+    }
+
+    // mỗi mùa 8 giây, chuyển màu dần sang mùa sau
     private void sky(GuiGraphics g) {
         long t = System.currentTimeMillis();
-        g.fillGradient(left + 2, top + 2, left + W - 2, top + H - 2, 0x604B3A8F, 0x70C45C95);
-        for (int i = 0; i < 40; i++) {
-            int x = left + 6 + (i * 73) % (W - 12), y = top + 4 + (i * 41) % (H - 40);
-            int alpha = 60 + (int) (150 * Math.abs(Math.sin(t / 700.0 + i)));
-            g.fill(x, y, x + 1, y + 1, alpha << 24 | 0xFFFFFF);
+        int s = (int) (t / 8000 % 4), n = (s + 1) % 4;
+        float f = Math.max(0, (t % 8000 - 6000) / 2000f);
+        g.fillGradient(left + 2, top + 2, left + W - 2, top + H - 2,
+                mix(SKY_TOP[s], SKY_TOP[n], f), mix(SKY_LOW[s], SKY_LOW[n], f));
+        int sun = s == 1 ? 0xFFFFD84D : s == 2 ? 0xFFFF9B4A : 0xFFFFEBC2;
+        int bob = (int) (2 * Math.sin(t / 600.0));
+        box(g, left + W - 108, top + 8 + bob, 18, 18, sun);
+        for (int i = 0; i < 24; i++) {
+            float speed = s == 3 ? 55 : s == 1 ? 140 : 40;
+            int y = top + 4 + (int) ((t / (speed + i * 3) + i * 57) % (H - 12));
+            if (s == 1) y = top + H - 12 - (y - top); // đom đóm bay lên
+            int x = left + 6 + (int) ((i * 97 + 14 * Math.sin(t / 700.0 + i) + W) % (W - 16));
+            if (s == 0) { // hoa anh đào
+                g.fill(x, y, x + 3, y + 2, 0xC0FFB7D5);
+                g.fill(x + 1, y + 2, x + 4, y + 3, 0xA0FF8FC0);
+            } else if (s == 1) { // đom đóm
+                int a = 80 + (int) (170 * Math.abs(Math.sin(t / 300.0 + i)));
+                g.fill(x, y, x + 2, y + 2, a << 24 | 0xF6FF7A);
+            } else if (s == 2) { // lá vàng xoay
+                boolean flip = (t / 200 + i) % 2 == 0;
+                g.fill(x, y, x + (flip ? 4 : 2), y + (flip ? 2 : 4), i % 2 == 0 ? 0xD0FF8A2A : 0xD0D9482B);
+            } else { // tuyết
+                int size = 1 + i % 3;
+                g.fill(x, y, x + size, y + size, 0xD0FFFFFF);
+            }
         }
-        box(g, left + W - 108, top + 8, 18, 18, 0xFFFFEBC2); // trăng khuyết
-        box(g, left + W - 103, top + 5, 16, 16, 0xFF2A2458);
-        for (int i = 0; i < 14; i++) {
-            int y = top + 4 + (int) ((t / (45 + i * 4) + i * 57) % (H - 10));
-            int x = left + 6 + (int) ((i * 97 + 12 * Math.sin(t / 900.0 + i) + W) % (W - 14));
-            g.fill(x, y, x + 3, y + 2, 0xA0FFB7D5);
-            g.fill(x + 1, y + 2, x + 3, y + 3, 0x80FF8FC0);
-        }
+        g.drawString(font, "Mùa " + SEASONS[s], left + 8, top + H - 14, GOLD, true);
+    }
+
+    // chú mèo ngồi vẫy đuôi, chớp mắt
+    private void cat(GuiGraphics g) {
+        long t = System.currentTimeMillis();
+        int x = left + 28, y = top + H - 52 + (int) Math.abs(2 * Math.sin(t / 400.0));
+        int fur = 0xFFFFC48A, eye = 0xFF2A2040;
+        g.fill(x, y, x + 4, y + 5, fur);
+        g.fill(x + 16, y, x + 20, y + 5, fur);
+        box(g, x, y + 3, 20, 15, fur);
+        box(g, x + 2, y + 17, 16, 12, fur);
+        boolean blink = t % 3000 < 150;
+        g.fill(x + 5, y + 9, x + 7, y + (blink ? 10 : 12), eye);
+        g.fill(x + 13, y + 9, x + 15, y + (blink ? 10 : 12), eye);
+        g.fill(x + 9, y + 13, x + 11, y + 14, 0xFFFF7FA8);
+        int wag = (int) (4 * Math.sin(t / 250.0));
+        g.fill(x + 18, y + 25, x + 25, y + 28, fur);
+        g.fill(x + 23, y + 19 + wag, x + 26, y + 28, fur);
     }
 
     @Override
@@ -124,11 +171,13 @@ public class MenuScreen extends Screen {
             if (i == tab) g.fill(left + 6, y + 4, left + 8, y + 16, FIRE);
             g.drawString(font, TABS[i], left + 14, y + 6, i == tab ? TEXT : DIM, false);
         }
+        cat(g);
         for (Card c : cards) {
             boolean on = c.on != null && c.on.get();
             box(g, c.x, c.y, c.w, 40, on ? FIRE : HOVER);
             box(g, c.x + 1, c.y + 1, c.w - 2, 38, over(mx, my, c.x, c.y, c.w, 40) ? HOVER : CARD);
-            g.renderItem(new ItemStack(c.icon), c.x + 6, c.y + 5);
+            int hop = over(mx, my, c.x, c.y, c.w, 40) ? (int) Math.abs(3 * Math.sin(System.currentTimeMillis() / 150.0)) : 0;
+            g.renderItem(new ItemStack(c.icon), c.x + 6, c.y + 5 - hop);
             g.drawString(font, c.name, c.x + 26, c.y + 9, TEXT, false);
             if (c.on != null) { // công tắc
                 box(g, c.x + c.w - 28, c.y + 25, 22, 10, on ? FIRE : 0xFF4A3F5C);

@@ -48,7 +48,7 @@ public class Trader {
 
     public boolean running, carrot = true, potato = true, autoShop = true;
 
-    public int delay = 1;          // số tick giữa các thao tác (1 = cực nhanh)
+    public int delay = 2;          // số tick giữa các thao tác (2 = cực nhanh)
     public int depositAt = 64;     // đủ số ngọc này thì đi cất
     public BlockPos chest;         // rương đã đánh dấu bằng gậy
     public boolean farmerOnly = true; // chỉ trade với Nông dân
@@ -65,6 +65,9 @@ public class Trader {
     private long roundWait, forgetAt;
     private BlockPos pumpkinBox;                            // rương đã từng có bí ngô
     private int boxMiss, sellTries;
+    private long progressAt, lastFrame;
+    private boolean turning;
+    private float wantYaw, wantPitch;
     private int buyFails, lastBought = -1;
     private Item buying;
 
@@ -92,6 +95,7 @@ public class Trader {
 
     /** Bảng theo dõi ở góc trên bên phải. */
     public void drawHud(GuiGraphics g) {
+        smoothTurn();
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         boolean recent = System.currentTimeMillis() - lastMsgAt < 8000;
@@ -190,6 +194,8 @@ public class Trader {
             return;
         }
         timer++;
+        if (System.nanoTime() - lastFrame > 200_000_000L) smoothTurn(); // khi ẩn giao diện (F1)
+        turning = false;
         // bạn tự mở bảng trade thì mod cũng trade luôn
         if ((state == State.FIND || state == State.WALK) && p.containerMenu instanceof MerchantMenu) {
             release(mc);
@@ -315,13 +321,24 @@ public class Trader {
                 (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
     }
 
-    /** Quay dần về hướng cần nhìn; trả về góc còn lệch. */
+    /** Đặt hướng cần nhìn; việc quay diễn ra mỗi khung hình nên không bị giật. */
     private float turn(LocalPlayer p, float yaw, float pitch) {
-        float dYaw = Mth.wrapDegrees(yaw - p.getYRot());
-        float step = Mth.clamp(dYaw * 0.6f, -70f, 70f);
-        p.setYRot(p.getYRot() + step);
-        p.setXRot(p.getXRot() + (pitch - p.getXRot()) * 0.5f);
-        return Math.abs(dYaw - step);
+        wantYaw = yaw;
+        wantPitch = pitch;
+        turning = true;
+        return Math.abs(Mth.wrapDegrees(yaw - p.getYRot()));
+    }
+
+    private void smoothTurn() {
+        long t = System.nanoTime();
+        float dt = Math.min((t - lastFrame) / 1.0e9f, 0.1f);
+        lastFrame = t;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        if (p == null || !running || !turning || mc.screen != null) return;
+        float k = 1f - (float) Math.exp(-dt * 16f);
+        p.setYRot(p.getYRot() + Mth.wrapDegrees(wantYaw - p.getYRot()) * k);
+        p.setXRot(p.getXRot() + (wantPitch - p.getXRot()) * k);
     }
 
     private void walk(Minecraft mc, LocalPlayer p) {
@@ -462,21 +479,19 @@ public class Trader {
             }
 
             int total = count(p, item) + inSlot(menu, 0, item);
-            stall = total == lastCount ? stall + 1 : 0;
-            lastCount = total;
-            if (stall >= 4) {
-                p.closeContainer();
-                stop(mc, "Không trade được (túi đầy?). Đã dừng.");
+            if (stall == 0 || total != lastCount) {
+                stall = 1;
+                lastCount = total;
+                progressAt = now;
+            } else if (now - progressAt > 40) { // 2 giây không trade được thì bỏ qua người này
+                say(mc, "Dân làng này không nhận hàng, bỏ qua");
+                done(mc, p);
                 return;
             }
             selected = i;
             menu.setSelectionHint(i);
             menu.tryMoveItems(i);
             p.connection.send(new ServerboundSelectTradePacket(i));
-            if (delay == 1) { // cực nhanh: chọn và lấy trong cùng một tick
-                mc.gameMode.handleInventoryMouseClick(menu.containerId, 2, 0, ClickType.QUICK_MOVE, p);
-                selected = -1;
-            }
             return;
         }
 
