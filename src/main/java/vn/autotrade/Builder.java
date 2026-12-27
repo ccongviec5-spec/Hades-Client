@@ -217,7 +217,8 @@ public class Builder {
     private float easyYaw, easyPitch;
 
     private static final List<Item> SCAFFOLD = List.of(Items.COBBLESTONE, Items.DIRT, Items.COBBLED_DEEPSLATE,
-            Items.NETHERRACK, Items.STONE);
+            Items.NETHERRACK, Items.STONE,
+            Items.DEEPSLATE, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF);
 
     // block cần đặt ở trên cao: nhảy lên và kê block dưới chân
     private boolean startPillar(Minecraft mc, LocalPlayer p) {
@@ -225,19 +226,36 @@ public class Builder {
         BlockPos low = null;
         for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
             BlockPos pos = origin.offset(e.getKey());
-            if ((low == null || pos.getY() < low.getY()) && mc.level.getBlockState(pos).canBeReplaced()
+            if ((low == null || pos.getY() < low.getY()) && skip.getOrDefault(pos, 0) <= ticks
+                    && mc.level.getBlockState(pos).canBeReplaced()
                     && slotOf(p, e.getValue().getBlock().asItem()) >= 0) low = pos;
         }
-        if (low == null || low.getY() - p.getBlockY() < 2
-                || Math.hypot(low.getX() + 0.5 - p.getX(), low.getZ() + 0.5 - p.getZ()) > 4) return false;
-        for (int i = 0; i < 9; i++) {
+        if (low == null || low.getY() - p.getBlockY() < 2) return false;
+        BlockPos stand = standFor(mc, p, low, plan.get(low.subtract(origin)));
+        BlockPos under = stand != null ? stand : low;
+        double limit = stand != null ? 0.8 : 3.5;
+        if (Math.hypot(under.getX() + 0.5 - p.getX(), under.getZ() + 0.5 - p.getZ()) > limit) { // tới chỗ kê trước
+            PathFinder.exact = stand != null;
+            path = PathFinder.find(mc.level, p, new Vec3(under.getX() + 0.5, p.getY() + 1.2, under.getZ() + 0.5));
+            PathFinder.exact = false;
+            step = 0;
+            stuck = 0;
+            if (path == null) skip.put(low, ticks + 100);
+            return path != null;
+        }
+        for (int i = 0; i < 36; i++) {
             if (!SCAFFOLD.contains(p.getInventory().getItem(i).getItem())) continue;
+            if (i > 8) { // chuyển lên thanh tay, lượt sau mới nhảy
+                mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, i,
+                        p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
+                return true;
+            }
             p.getInventory().setSelectedSlot(i);
             pillar = 20;
             pillarY = p.getY();
             return true;
         }
-        say("Cần đá cuội hoặc đất trên thanh tay để kê lên cao");
+        say("Cần đá cuội hoặc đất trong túi để kê lên cao");
         return false;
     }
 
