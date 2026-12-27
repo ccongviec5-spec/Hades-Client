@@ -94,7 +94,20 @@ public class MenuScreen extends Screen {
                     () -> binding ? "..." : camKey.getTranslatedKeyMessage().getString(), () -> binding = true));
             rows.add(new Slider(t("Tốc độ bay", "Fly speed"), 4, 32, 2, () -> (int) cam.speed, v -> cam.speed = v));
             rows.add(new Action("Free Look", () -> t("giữ Alt", "hold Alt"), () -> {}));
+        } else if (page == 3) {
+            Builder b = Builder.INSTANCE;
+            rows.add(new Action(t("File litematic", "Schematic"), b::fileName, b::nextFile));
+            rows.add(new Action(t("Đặt vị trí tại đây", "Set origin here"), b::originText, b::setOrigin));
+            rows.add(new Action(t("Số block", "Blocks"), () -> String.valueOf(b.size()), () -> {}));
+            rows.add(new Slider(t("Tầm đặt", "Place range"), 2, 4, 1, () -> b.range, v -> b.range = v));
+            rows.add(new Slider(t("Độ trễ đặt (tick)", "Place delay (ticks)"), 1, 10, 1, () -> b.delay, v -> b.delay = v));
         } else {
+            rows.add(new Action(t("Mùa", "Season"), () -> Scenery.SEASON[Scenery.season],
+                    () -> Scenery.season = (Scenery.season + 1) % Scenery.SEASON.length));
+            rows.add(new Action(t("Thời tiết", "Weather"), () -> Scenery.WEATHER[Scenery.weather],
+                    () -> Scenery.weather = (Scenery.weather + 1) % Scenery.WEATHER.length));
+            rows.add(new Action(t("Giờ", "Time"), () -> Scenery.HOUR[Scenery.hour],
+                    () -> Scenery.hour = (Scenery.hour + 1) % Scenery.HOUR.length));
             rows.add(new Action("Ngôn ngữ / Language", () -> t("Tiếng Việt", "English"), () -> { setEnglish(!english); build(); }));
             rows.add(new Action(t("Nhạc chill", "Chill music"), () -> t("Mở web", "Open web"),
                     () -> ConfirmLinkScreen.confirmLinkNow(this, "https://www.youtube.com/@LofiGirl/live")));
@@ -106,7 +119,7 @@ public class MenuScreen extends Screen {
     }
 
     private boolean moduleOn() {
-        return page == 0 ? trader.running : page == 1 ? trader.autoAh : cam.on();
+        return page == 3 ? Builder.INSTANCE.on : page == 0 ? trader.running : page == 1 ? trader.autoAh : cam.on();
     }
 
     private void slide(Slider s, double mx) {
@@ -118,7 +131,7 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             if (over(mx, my, left + 8, top + 44 + i * 26, SIDE - 16, 22)) {
                 page = i;
                 binding = false;
@@ -126,8 +139,11 @@ public class MenuScreen extends Screen {
                 return true;
             }
         }
-        if (page < 3 && over(mx, my, left + W - 44, top + 12, 30, 14)) { // công tắc chính
-            if (page == 1) {
+        if (page < 4 && over(mx, my, left + W - 44, top + 12, 30, 14)) { // công tắc chính
+            if (page == 3) {
+                Builder.INSTANCE.toggle(trader);
+                if (Builder.INSTANCE.on) onClose();
+            } else if (page == 1) {
                 trader.autoAh = !trader.autoAh;
             } else if (page == 2) {
                 cam.toggle(trader);
@@ -219,15 +235,17 @@ public class MenuScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float delta) {
+        Scenery.draw(g, font, width, height);
+        Scenery.girl(g, font, Math.max(70, left), height);
         box(g, left + 4, top + 4, W, H, 0x60000000);
-        card(g, left, top, W, H, PAPER);
+        card(g, left, top, W, H, 0xEBFCFAF5);
         cat(g);
         g.drawString(font, "HADES ✦", left + 12, top + 12, INK, false);
         g.drawString(font, "by Hadesior", left + 12, top + 24, GREY, false);
         g.fill(left + SIDE, top + 8, left + SIDE + 1, top + H - 8, LINE);
-        String[] names = {"Auto Trade", "Auto AH", "Free Cam", t("Chung", "General")};
-        Item[] icons = {Items.EMERALD, Items.GOLD_INGOT, Items.ENDER_EYE, Items.COMPASS};
-        for (int i = 0; i < 4; i++) {
+        String[] names = {"Auto Trade", "Auto AH", "Free Cam", "Auto Build", t("Chung", "General")};
+        Item[] icons = {Items.EMERALD, Items.GOLD_INGOT, Items.ENDER_EYE, Items.BRICKS, Items.COMPASS};
+        for (int i = 0; i < 5; i++) {
             int y = top + 44 + i * 26;
             if (i == page) card(g, left + 8, y, SIDE - 16, 22, PEACH);
             else if (over(mx, my, left + 8, y, SIDE - 16, 22)) box(g, left + 8, y, SIDE - 16, 22, 0xFFF0EBF4);
@@ -236,7 +254,7 @@ public class MenuScreen extends Screen {
         }
         g.drawString(font, names[page], left + SIDE + 12, top + 15, INK, false);
         g.fill(left + SIDE + 10, top + 31, left + W - 10, top + 32, LINE);
-        if (page < 3) toggle(g, left + W - 40, top + 13, moduleOn());
+        if (page < 4) toggle(g, left + W - 40, top + 13, moduleOn());
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             int y = top + 38 + i * ROW;

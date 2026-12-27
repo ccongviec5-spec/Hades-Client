@@ -30,6 +30,8 @@ public class AutoTradeMod implements ClientModInitializer {
             while (camKey.consumeClick()) freeCam.toggle(trader);
             if (trader.running) freeCam.off();
             trader.tick(mc);
+            if (trader.running) Builder.INSTANCE.on = false;
+            Builder.INSTANCE.tick(mc);
             FreeLook.tick(mc, lookKey);
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("autotrade", "status"),
