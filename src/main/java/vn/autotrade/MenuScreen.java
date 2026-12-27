@@ -134,6 +134,7 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
+        if (mx < left && Scenery.click(mx, my)) return true;
         for (int i = 0; i < 5; i++) {
             if (over(mx, my, left + 8, top + 44 + i * 26, SIDE - 16, 22)) {
                 page = i;

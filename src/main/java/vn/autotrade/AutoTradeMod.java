@@ -44,5 +44,6 @@ public class AutoTradeMod implements ClientModInitializer {
                     trader.drawHud(graphics);
                 });
         UseBlockCallback.EVENT.register(trader::markChest);
+        UseBlockCallback.EVENT.register(Builder.INSTANCE::easy);
     }
 }

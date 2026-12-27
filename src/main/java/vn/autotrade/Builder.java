@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionResult;
 import vn.autotrade.mixin.DisplayAccessor;
 import vn.autotrade.mixin.BlockDisplayAccessor;
 import net.minecraft.world.level.block.Rotation;
@@ -169,8 +172,22 @@ public class Builder {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) { on = false; return; }
         ticks++;
+        if (easyWait > 0 && --easyWait == 0) { // server đã nhận hướng mới, giờ mới đặt
+            placing = true;
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, easyHit);
+            placing = false;
+            p.swing(InteractionHand.MAIN_HAND);
+            p.setYRot(easyYaw);
+            p.setXRot(easyPitch);
+        }
         if (ticks % 8 == 0) drawFrame(mc, p);
-        if (!on || mc.screen != null) { stopWalking(mc); pending = null; return; }
+        if (!on || mc.screen != null) {
+            if (pillar > 0) { pillar = 0; mc.options.keyJump.setDown(false); }
+            stopWalking(mc);
+            pending = null;
+            return;
+        }
+        if (pillar > 0) { pillarUp(mc, p); return; }
         if (back > 0) { // lùi ra khỏi chỗ cần đặt
             mc.options.keyDown.setDown(--back > 0);
             return;
@@ -189,8 +206,82 @@ public class Builder {
             p.setXRot(pending.pitch);
         } else if (autoWalk && path == null && ++idle > 3) {
             idle = 0;
-            findPath(mc, p);
+            if (!startPillar(mc, p)) findPath(mc, p);
         }
+    }
+
+    private int pillar, easyWait;
+    private double pillarY;
+    private boolean placing;
+    private BlockHitResult easyHit;
+    private float easyYaw, easyPitch;
+
+    private static final List<Item> SCAFFOLD = List.of(Items.COBBLESTONE, Items.DIRT, Items.COBBLED_DEEPSLATE,
+            Items.NETHERRACK, Items.STONE);
+
+    // block cần đặt ở trên cao: nhảy lên và kê block dưới chân
+    private boolean startPillar(Minecraft mc, LocalPlayer p) {
+        if (!autoWalk || !p.onGround() || plan.containsKey(p.blockPosition().subtract(origin))) return false;
+        BlockPos low = null;
+        for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
+            BlockPos pos = origin.offset(e.getKey());
+            if ((low == null || pos.getY() < low.getY()) && mc.level.getBlockState(pos).canBeReplaced()
+                    && slotOf(p, e.getValue().getBlock().asItem()) >= 0) low = pos;
+        }
+        if (low == null || low.getY() - p.getBlockY() < 2
+                || Math.hypot(low.getX() + 0.5 - p.getX(), low.getZ() + 0.5 - p.getZ()) > 4) return false;
+        for (int i = 0; i < 9; i++) {
+            if (!SCAFFOLD.contains(p.getInventory().getItem(i).getItem())) continue;
+            p.getInventory().setSelectedSlot(i);
+            pillar = 20;
+            pillarY = p.getY();
+            return true;
+        }
+        say("Cần đá cuội hoặc đất trên thanh tay để kê lên cao");
+        return false;
+    }
+
+    private void pillarUp(Minecraft mc, LocalPlayer p) {
+        pillar--;
+        p.setXRot(90);
+        mc.options.keyJump.setDown(true);
+        if (p.getY() > pillarY + 1.05) {
+            BlockPos base = BlockPos.containing(p.getX(), pillarY - 0.5, p.getZ());
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(
+                    new Vec3(p.getX(), base.getY() + 1, p.getZ()), Direction.UP, base, false));
+            p.swing(InteractionHand.MAIN_HAND);
+            pillar = 0;
+        }
+        if (pillar == 0) mc.options.keyJump.setDown(false);
+    }
+
+    /** Easy Redstone: bạn bấm đặt một lần, mod tự quay đúng hướng theo bản thiết kế. */
+    public InteractionResult easy(Player player, Level world, InteractionHand hand, BlockHitResult hit) {
+        if (on || placing || !easyRedstone || origin == null || !world.isClientSide()
+                || !(player instanceof LocalPlayer p)) return InteractionResult.PASS;
+        BlockPos pos = hit.getBlockPos().relative(hit.getDirection());
+        BlockState want = plan.get(pos.subtract(origin));
+        ItemStack stack = p.getItemInHand(hand);
+        if (want == null || hand != InteractionHand.MAIN_HAND || !stack.is(want.getBlock().asItem())) return InteractionResult.PASS;
+        float yaw = p.getYRot(), pitch = p.getXRot();
+        BlockPlaceContext context = new BlockPlaceContext(p, hand, stack, hit);
+        BlockState now = want.getBlock().getStateForPlacement(context);
+        if (now != null && matches(want, now)) return InteractionResult.PASS;
+        for (Direction d : Direction.values()) {
+            p.setYRot(d.getAxis().isVertical() ? yaw : d.toYRot());
+            p.setXRot(d == Direction.UP ? -90 : d == Direction.DOWN ? 90 : 0);
+            BlockState got = want.getBlock().getStateForPlacement(new BlockPlaceContext(p, hand, stack, hit));
+            if (got != null && matches(want, got)) {
+                easyYaw = yaw;
+                easyPitch = pitch;
+                easyHit = hit;
+                easyWait = 2;
+                return InteractionResult.FAIL;
+            }
+        }
+        p.setYRot(yaw);
+        p.setXRot(pitch);
+        return InteractionResult.PASS;
     }
 
     private Plan choose(Minecraft mc, LocalPlayer p) {

@@ -1,6 +1,16 @@
 package vn.autotrade;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalTime;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -138,9 +148,86 @@ final class Scenery {
         }
     }
 
+    private static int girlX, girlY, line;
+    private static long talkUntil;
+    private static int girlW = 40, girlH = 96, imageW, imageH;
+    private static boolean tried;
+    private static final Identifier IMAGE = Identifier.fromNamespaceAndPath("autotrade", "custom_girl");
+
+    // ảnh riêng của người chơi: config/hades-girl.png (thu nhỏ cho mịn)
+    private static void loadImage() {
+        tried = true;
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("hades-girl.png");
+        if (!Files.exists(file)) return;
+        try (InputStream in = Files.newInputStream(file); NativeImage full = NativeImage.read(in)) {
+            int h = Math.min(full.getHeight(), 512);
+            int w = Math.max(1, full.getWidth() * h / full.getHeight());
+            NativeImage small = new NativeImage(w, h, false);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int x0 = x * full.getWidth() / w, x1 = Math.max(x0 + 1, (x + 1) * full.getWidth() / w);
+                    int y0 = y * full.getHeight() / h, y1 = Math.max(y0 + 1, (y + 1) * full.getHeight() / h);
+                    long a = 0, r = 0, g = 0, b = 0, n = 0;
+                    for (int j = y0; j < y1; j++) {
+                        for (int i = x0; i < x1; i++) {
+                            int c = full.getPixel(i, j), alpha = c >>> 24;
+                            a += alpha;
+                            r += (c >> 16 & 255) * alpha;
+                            g += (c >> 8 & 255) * alpha;
+                            b += (c & 255) * alpha;
+                            n++;
+                        }
+                    }
+                    int color = a == 0 ? 0 : (int) (a / n) << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
+                    small.setPixel(x, y, color);
+                }
+            }
+            Minecraft.getInstance().getTextureManager().register(IMAGE, new DynamicTexture(() -> "hades-girl", small));
+            imageW = w;
+            imageH = h;
+        } catch (IOException | RuntimeException e) {
+            imageW = 0; // ảnh hỏng hoặc không phải PNG: dùng nhân vật có sẵn
+        }
+    }
+    private static final String[] TALK = {"Hi, mình là Haru ♡", "Hôm nay xây gì thế?", "Nhớ nghỉ mắt nha!",
+            "Trade được nhiều ngọc chưa?", "Cẩn thận creeper đó!", "Mình thích mùa xuân nhất ✿"};
+
+    static boolean click(double mx, double my) {
+        if (Math.abs(mx - girlX) > girlW / 2 || my < girlY || my > girlY + girlH) return false;
+        line = (line + 1) % TALK.length;
+        talkUntil = System.currentTimeMillis() + 3500;
+        return true;
+    }
+
+    private static void picture(GuiGraphics g, Font font, int room, int h, long t) {
+        girlH = Math.min(h * 2 / 3, imageH);
+        girlW = imageW * girlH / imageH;
+        if (girlW > room - 8) {
+            girlW = room - 8;
+            girlH = imageH * girlW / imageW;
+        }
+        int span = Math.max(1, room - girlW - 8), p = (int) (t / 60 % (span * 2));
+        int x = 4 + (p > span ? span * 2 - p : p), y = h - girlH - (int) Math.abs(3 * Math.sin(t / 400.0));
+        girlX = x + girlW / 2;
+        girlY = y;
+        g.blit(RenderPipelines.GUI_TEXTURED, IMAGE, x, y, 0, 0, girlW, girlH, imageW, imageH, imageW, imageH);
+        if (t < talkUntil) {
+            int tw = font.width(TALK[line]) + 8, bx = Math.max(2, girlX - tw / 2), by = Math.max(20, y - 14);
+            g.fill(bx, by, bx + tw, by + 14, 0xF0FFFFFF);
+            g.drawString(font, TALK[line], bx + 4, by + 3, 0xFF3A2348, false);
+        }
+    }
+
     // cô bé đi qua đi lại ở khoảng trống bên trái bảng
     static void girl(GuiGraphics g, Font font, int room, int h) {
         long t = System.currentTimeMillis();
+        if (!tried) loadImage();
+        if (imageW > 0) {
+            picture(g, font, room, h, t);
+            return;
+        }
+        girlW = 40;
+        girlH = 96;
         int span = Math.max(1, room - 58), p = (int) (t / 40 % (span * 2));
         boolean back = p > span;
         int f = back ? -1 : 1, x = 30 + (back ? span * 2 - p : p);
@@ -148,6 +235,8 @@ final class Scenery {
         int y = h - 12 - 96 - (int) Math.abs(walk * 2), sway = (int) Math.round(walk * 2);
         int[] hairs = {0xFFF29AC4, 0xFFF2C25A, 0xFFB0503A, 0xFF8FA9E0};
         int[] darks = {0xFFD0709F, 0xFFD09A38, 0xFF85352A, 0xFF6A82C0};
+        girlX = x;
+        girlY = y;
         int hair = hairs[season()], dark = darks[season()], skin = 0xFFFFE3D0, navy = 0xFF39467E;
         oval(g, x, h - 12, 18, 3, 0x50000000);
         oval(g, x - f * 4 - sway, y + 34, 17, 30, dark); // tóc sau
@@ -208,9 +297,8 @@ final class Scenery {
         g.fill(x - 7, y + 6, x + 4, y + 8, 0x70FFFFFF);
         oval(g, x + 10, y + 6, 4, 3, 0xFFE8456B);
         oval(g, x + 17, y + 7, 4, 3, 0xFFE8456B);
-        if (t % 9000 < 3000) {
-            String[] say = {"Chào bạn ♡", "Cố lên nha!", "Trade vui nè ♪"};
-            String text = say[(int) (t / 9000 % 3)];
+        if (t < talkUntil) {
+            String text = TALK[line];
             int tw = font.width(text) + 8, bx = Math.max(2, x - tw / 2);
             g.fill(bx, y - 17, bx + tw, y - 3, 0xF0FFFFFF);
             g.drawString(font, text, bx + 4, y - 14, 0xFF3A2348, false);
