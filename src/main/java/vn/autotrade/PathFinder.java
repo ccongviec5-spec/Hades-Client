@@ -23,6 +23,8 @@ final class PathFinder {
 
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
+    static boolean exact; // phải tới đúng ô đích
+
     static List<BlockPos> find(Level level, Player player, Vec3 goal) {
         BlockPos start = BlockPos.containing(player.getX(), player.getY() + 0.5, player.getZ());
         Map<BlockPos, BlockPos> from = new HashMap<>();
@@ -70,6 +72,7 @@ final class PathFinder {
 
     private static boolean reached(Level level, Player player, BlockPos pos, Vec3 goal) {
         double x = pos.getX() + 0.5, z = pos.getZ() + 0.5;
+        if (exact) return Math.hypot(goal.x - x, goal.z - z) < 0.5 && Math.abs(goal.y - (pos.getY() + 1.2)) < 1.2;
         double flat = Math.hypot(goal.x - x, goal.z - z), up = goal.y - (pos.getY() + 1.62);
         if (flat > 2.3 || up > 3.3 || up < -2.5 || Math.hypot(flat, up) > 4.0) return false;
         BlockHitResult hit = level.clip(new ClipContext(new Vec3(x, pos.getY() + 1.62, z), goal,

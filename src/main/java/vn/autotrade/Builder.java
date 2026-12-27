@@ -9,6 +9,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
+import vn.autotrade.mixin.DisplayAccessor;
+import vn.autotrade.mixin.BlockDisplayAccessor;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Display;
+import org.joml.Vector3f;
+import com.mojang.math.Transformation;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -86,6 +94,7 @@ public class Builder {
     private void load(String name) {
         on = false;
         plan.clear();
+        clearGhosts();
         file = name;
         Map<String, Block> blocks = new HashMap<>();
         for (Block b : BuiltInRegistries.BLOCK) blocks.put(BuiltInRegistries.BLOCK.getKey(b).toString(), b);
@@ -141,6 +150,7 @@ public class Builder {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return;
         origin = p.blockPosition();
+        clearGhosts();
         say("Góc công trình: " + origin.toShortString() + " (trải về +X và +Z)");
     }
 
@@ -159,7 +169,7 @@ public class Builder {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) { on = false; return; }
         ticks++;
-        if (frame && origin != null && ticks % 8 == 0) drawFrame(mc, p);
+        if (ticks % 8 == 0) drawFrame(mc, p);
         if (!on || mc.screen != null) { stopWalking(mc); pending = null; return; }
         if (back > 0) { // lùi ra khỏi chỗ cần đặt
             mc.options.keyDown.setDown(--back > 0);
@@ -217,14 +227,12 @@ public class Builder {
                     Vec3 look = hit.subtract(p.getEyePosition());
                     float yaw = (float) Math.toDegrees(Math.atan2(look.z, look.x)) - 90f;
                     float pitch = (float) -Math.toDegrees(Math.atan2(look.y, Math.hypot(look.x, look.z)));
+                    p.setYRot(yaw);
+                    p.setXRot(pitch);
                     if (!easyRedstone) return new Plan(pos, slot, hit, face, base, yaw, pitch);
-                    for (float[] turn : new float[][] {{yaw, pitch}, {0, 0}, {90, 0}, {180, 0}, {-90, 0}, {yaw, 89}, {yaw, -89}}) {
-                        p.setYRot(turn[0]);
-                        p.setXRot(turn[1]);
-                        BlockState got = block.getStateForPlacement(new BlockPlaceContext(p, InteractionHand.MAIN_HAND,
-                                stack, new BlockHitResult(hit, face, base, false)));
-                        if (got != null && matches(want, got)) return new Plan(pos, slot, hit, face, base, turn[0], turn[1]);
-                    }
+                    BlockState got = block.getStateForPlacement(new BlockPlaceContext(p, InteractionHand.MAIN_HAND,
+                            stack, new BlockHitResult(hit, face, base, false)));
+                    if (got != null && matches(want, got)) return new Plan(pos, slot, hit, face, base, yaw, pitch);
                 }
             }
             return null;
@@ -293,9 +301,35 @@ public class Builder {
         if (best == null) return;
         goal = best;
         skip.put(best, ticks + 200); // đến nơi mà không đặt được thì tạm bỏ qua
-        path = PathFinder.find(mc.level, p, Vec3.atCenterOf(best));
+        path = null;
+        BlockPos stand = standFor(mc, p, best, plan.get(best.subtract(origin)));
+        if (stand != null) {
+            PathFinder.exact = true;
+            path = PathFinder.find(mc.level, p, new Vec3(stand.getX() + 0.5, stand.getY() + 1.2, stand.getZ() + 0.5));
+            PathFinder.exact = false;
+        }
+        if (path == null) path = PathFinder.find(mc.level, p, Vec3.atCenterOf(best));
         step = 0;
         stuck = 0;
+    }
+
+    /** Chỗ cần đứng để khi nhìn vào block thì nó quay đúng hướng. */
+    private BlockPos standFor(Minecraft mc, LocalPlayer p, BlockPos pos, BlockState want) {
+        float oldYaw = p.getYRot(), oldPitch = p.getXRot();
+        ItemStack stack = new ItemStack(want.getBlock().asItem());
+        try {
+            for (Direction look : Direction.Plane.HORIZONTAL) {
+                p.setYRot(look.toYRot());
+                p.setXRot(0);
+                BlockState got = want.getBlock().getStateForPlacement(new BlockPlaceContext(p, InteractionHand.MAIN_HAND,
+                        stack, new BlockHitResult(Vec3.atCenterOf(pos.below()).add(0, 0.5, 0), Direction.UP, pos.below(), false)));
+                if (got != null && matches(want, got)) return pos.relative(look.getOpposite(), 2);
+            }
+            return null;
+        } finally {
+            p.setYRot(oldYaw);
+            p.setXRot(oldPitch);
+        }
     }
 
     private void walk(Minecraft mc, LocalPlayer p) {
@@ -321,35 +355,51 @@ public class Builder {
         mc.options.keyJump.setDown(false);
     }
 
-    // khung xem trước bằng hạt màu, chỉ mình bạn thấy
+    private final Map<BlockPos, Entity> ghosts = new HashMap<>();
+    private int ghostId = -1000;
+
+    // block thu nhỏ hiện ở chỗ còn thiếu, chỉ mình bạn thấy
     private void drawFrame(Minecraft mc, LocalPlayer p) {
-        DustParticleOptions blue = new DustParticleOptions(0x55CCFF, 0.6f), pink = new DustParticleOptions(0xFF77BB, 1f);
-        int shown = 0, mx = 0, my = 0, mz = 0;
+        ghosts.entrySet().removeIf(e -> {
+            boolean gone = !frame || e.getValue().level() != mc.level || !mc.level.getBlockState(e.getKey()).canBeReplaced()
+                    || e.getKey().distSqr(p.blockPosition()) > 700;
+            if (gone) mc.level.removeEntity(e.getValue().getId(), Entity.RemovalReason.DISCARDED);
+            return gone;
+        });
+        if (!frame || origin == null) return;
         for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
-            BlockPos rel = e.getKey();
-            mx = Math.max(mx, rel.getX() + 1);
-            my = Math.max(my, rel.getY() + 1);
-            mz = Math.max(mz, rel.getZ() + 1);
-            BlockPos pos = origin.offset(rel);
-            if (shown >= 120 || pos.distSqr(p.blockPosition()) > 144 || !mc.level.getBlockState(pos).canBeReplaced()) continue;
-            shown++;
-            for (int c = 0; c < 8; c++) {
-                mc.level.addParticle(blue, pos.getX() + 0.1 + (c & 1) * 0.8, pos.getY() + 0.1 + (c >> 1 & 1) * 0.8,
-                        pos.getZ() + 0.1 + (c >> 2 & 1) * 0.8, 0, 0, 0);
-            }
+            if (ghosts.size() >= 500) break;
+            BlockPos pos = origin.offset(e.getKey());
+            if (ghosts.containsKey(pos) || pos.distSqr(p.blockPosition()) > 576
+                    || !mc.level.getBlockState(pos).canBeReplaced()) continue;
+            Display.BlockDisplay ghost = new Display.BlockDisplay(EntityType.BLOCK_DISPLAY, mc.level);
+            ghost.setId(ghostId--);
+            ghost.setPos(pos.getX(), pos.getY(), pos.getZ());
+            ((BlockDisplayAccessor) ghost).hades$block(e.getValue());
+            ((DisplayAccessor) ghost).hades$transform(new Transformation(new Vector3f(0.15f), null, new Vector3f(0.7f), null));
+            mc.level.addEntity(ghost);
+            ghosts.put(pos, ghost);
         }
-        int[] size = {mx, my, mz};
-        for (int axis = 0; axis < 3; axis++) { // 12 cạnh bao ngoài
-            for (int c = 0; c < 4; c++) {
-                for (int i = 0; i <= Math.min(size[axis], 64); i++) {
-                    double[] v = new double[3];
-                    v[axis] = i;
-                    v[(axis + 1) % 3] = (c & 1) * size[(axis + 1) % 3];
-                    v[(axis + 2) % 3] = (c >> 1) * size[(axis + 2) % 3];
-                    mc.level.addParticle(pink, origin.getX() + v[0], origin.getY() + v[1], origin.getZ() + v[2], 0, 0, 0);
-                }
-            }
-        }
+    }
+
+    private void clearGhosts() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null) ghosts.values().forEach(g -> mc.level.removeEntity(g.getId(), Entity.RemovalReason.DISCARDED));
+        ghosts.clear();
+    }
+
+    /** Phím R: xoay bản thiết kế 90 độ quanh góc đặt. */
+    public void rotate() {
+        if (plan.isEmpty()) return;
+        Map<BlockPos, BlockState> turned = new HashMap<>();
+        plan.forEach((pos, state) -> turned.put(new BlockPos(-pos.getZ(), pos.getY(), pos.getX()),
+                state.rotate(Rotation.CLOCKWISE_90)));
+        plan.clear();
+        plan.putAll(turned);
+        clearGhosts();
+        pending = null;
+        skip.clear();
+        say("Đã xoay bản thiết kế 90°");
     }
 
     private static int slotOf(LocalPlayer p, Item item) {

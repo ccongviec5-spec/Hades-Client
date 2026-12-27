@@ -11,27 +11,6 @@ final class Scenery {
     static final String[] WEATHER = {"Tự động", "Trời quang", "Mưa", "Giông bão"};
     static final String[] HOUR = {"Theo đồng hồ", "Bình minh", "Ban ngày", "Hoàng hôn", "Ban đêm"};
 
-    private static final String[] GIRL = {
-        ".....hhhhhh.....",
-        "...hhhhhhhhhh...",
-        "..hhhhhhhhhhhhrr",
-        "..hhhhhhhhhhhrrr",
-        ".hhhshhhshhhhhr.",
-        ".hhsssssssssshh.",
-        ".hhseesssseeshh.",
-        ".hhsweessweeshh.",
-        ".hhbbssssssbbhh.",
-        ".hhhsssmmssshhh.",
-        ".hh..ssssss..hh.",
-        ".hh.wwwrrwww.hh.",
-        ".h.dddwrrwddd.h.",
-        "..sddddddddddds.",
-        "..s.dddddddd.s..",
-        "...dddddddddd...",
-        "..dddddddddddd..",
-        "..wwwwwwwwwwww.."
-    };
-
     static int season() { return season > 0 ? season - 1 : (int) (System.currentTimeMillis() / 20000 % 4); }
 
     private static int weather() {
@@ -152,43 +131,87 @@ final class Scenery {
         }
     }
 
+    private static void oval(GuiGraphics g, int cx, int cy, int rx, int ry, int color) {
+        for (int dy = -ry; dy <= ry; dy++) {
+            int dx = (int) Math.round(rx * Math.sqrt(1 - (double) dy * dy / (ry * ry)));
+            g.fill(cx - dx, cy + dy, cx + dx + 1, cy + dy + 1, color);
+        }
+    }
+
     // cô bé đi qua đi lại ở khoảng trống bên trái bảng
     static void girl(GuiGraphics g, Font font, int room, int h) {
         long t = System.currentTimeMillis();
-        int scale = room >= 110 ? 3 : 2, width = 16 * scale;
-        int span = Math.max(1, room - width - 12), p = (int) (t / 40 % (span * 2));
+        int span = Math.max(1, room - 58), p = (int) (t / 40 % (span * 2));
         boolean back = p > span;
-        int x = 6 + (back ? span * 2 - p : p), step = (int) (t / 180 % 2);
-        int y = h - 14 - (GIRL.length + 5) * scale - step;
-        int[] hair = {0xFFF29AC4, 0xFFF4C95D, 0xFFB5563A, 0xFF9FB8E8};
+        int f = back ? -1 : 1, x = 30 + (back ? span * 2 - p : p);
+        double walk = Math.sin(t / 160.0);
+        int y = h - 12 - 96 - (int) Math.abs(walk * 2), sway = (int) Math.round(walk * 2);
+        int[] hairs = {0xFFF29AC4, 0xFFF2C25A, 0xFFB0503A, 0xFF8FA9E0};
+        int[] darks = {0xFFD0709F, 0xFFD09A38, 0xFF85352A, 0xFF6A82C0};
+        int hair = hairs[season()], dark = darks[season()], skin = 0xFFFFE3D0, navy = 0xFF39467E;
+        oval(g, x, h - 12, 18, 3, 0x50000000);
+        oval(g, x - f * 4 - sway, y + 34, 17, 30, dark); // tóc sau
+        for (int leg = -1; leg <= 1; leg += 2) { // chân, tất, giày
+            int lx = x + leg * 6 + (int) Math.round(walk * 4 * leg);
+            g.fill(lx - 3, y + 68, lx + 3, y + 84, skin);
+            g.fill(lx - 3, y + 80, lx + 3, y + 91, 0xFFFFFFFF);
+            oval(g, lx + f * 2, y + 92, 5, 3, 0xFF5A3030);
+        }
+        for (int i = 0; i < 22; i++) { // váy xếp ly
+            int half = 9 + i / 2;
+            g.fill(x - half, y + 52 + i, x + half + 1, y + 53 + i, navy);
+            for (int k = -half + 4; k < half; k += 6) g.fill(x + k, y + 56 + i, x + k + 1, y + 57 + i, 0xFF2A335E);
+        }
+        g.fill(x - 14, y + 71, x + 15, y + 73, 0xFFFFFFFF);
+        for (int i = 0; i < 18; i++) g.fill(x - 8 - i / 6, y + 36 + i, x + 9 + i / 6, y + 37 + i, 0xFFFDFBFF);
+        for (int arm = -1; arm <= 1; arm += 2) {
+            int swing = (int) Math.round(walk * 3 * -arm);
+            for (int i = 0; i < 24; i++) {
+                int ax = x + arm * (10 + i / 5) + swing * i / 20;
+                g.fill(ax - 2, y + 38 + i, ax + 3, y + 39 + i, i < 9 ? 0xFFFDFBFF : skin);
+            }
+            oval(g, x + arm * 14 + swing, y + 63, 3, 3, skin);
+        }
+        for (int i = 0; i < 8; i++) { // cổ áo thủy thủ và nơ
+            g.fill(x - 10 + i, y + 36 + i, x - 5 + i, y + 37 + i, navy);
+            g.fill(x + 6 - i, y + 36 + i, x + 11 - i, y + 37 + i, navy);
+        }
+        oval(g, x - 3, y + 46, 3, 2, 0xFFE8456B);
+        oval(g, x + 3, y + 46, 3, 2, 0xFFE8456B);
+        g.fill(x - 1, y + 45, x + 2, y + 52, 0xFFC4304F);
+        oval(g, x, y + 19, 16, 18, hair);
+        oval(g, x + f, y + 23, 12, 13, skin);
         boolean blink = t % 3100 < 130;
-        for (int r = 0; r < GIRL.length; r++) {
-            for (int c = 0; c < 16; c++) {
-                char ch = GIRL[r].charAt(back ? 15 - c : c);
-                if (ch == '.') continue;
-                int color = switch (ch) {
-                    case 'h' -> hair[season()];
-                    case 's' -> 0xFFFFE0CC;
-                    case 'e' -> blink ? 0xFFFFE0CC : 0xFF4A2E6E;
-                    case 'w' -> 0xFFFFFFFF;
-                    case 'b' -> 0xFFFF9FB0;
-                    case 'm' -> 0xFFE0567A;
-                    case 'r' -> 0xFFE8456B;
-                    default -> 0xFF4B5FB5;
-                };
-                g.fill(x + c * scale, y + r * scale, x + (c + 1) * scale, y + (r + 1) * scale, color);
+        for (int eye = -1; eye <= 1; eye += 2) {
+            int ex = x + f * 2 + eye * 6;
+            if (blink) {
+                g.fill(ex - 3, y + 24, ex + 4, y + 25, 0xFF4A2E3E);
+            } else {
+                oval(g, ex, y + 24, 3, 4, 0xFF4A2E6E);
+                oval(g, ex, y + 26, 2, 2, 0xFF8F6FD8);
+                g.fill(ex - 2, y + 21, ex, y + 23, 0xFFFFFFFF);
+                g.fill(ex - 4, y + 19, ex + 4, y + 20, 0xFF4A2E3E);
+            }
+            oval(g, ex + eye * 2, y + 30, 3, 1, 0x80FF7F9C);
+        }
+        g.fill(x + f * 2 - 2, y + 32, x + f * 2 + 3, y + 33, 0xFFD9546E);
+        for (int i = -14; i <= 14; i += 4) { // tóc mái
+            int len = 11 + Math.abs(i) / 3 + (i % 8 == 0 ? 2 : 0);
+            for (int k = 0; k < len; k++) g.fill(x + i - 2 + k / 6, y + 4 + k, x + i + 3 - k / 4, y + 5 + k, hair);
+        }
+        for (int side = -1; side <= 1; side += 2) {
+            for (int i = 0; i < 30; i++) {
+                int sx = x + side * 14 + (int) (sway * i / 24.0);
+                g.fill(sx - 2, y + 18 + i, sx + 3 - i / 12, y + 19 + i, hair);
             }
         }
-        for (int leg = 0; leg < 2; leg++) {
-            int lx = x + (5 + leg * 4) * scale, len = (step == leg ? 5 : 4) * scale, ly = y + GIRL.length * scale;
-            g.fill(lx, ly, lx + 2 * scale, ly + len - scale, 0xFFFFE0CC);
-            g.fill(lx, ly + len - scale, lx + 2 * scale, ly + len, 0xFF5A2E2E);
-        }
+        g.fill(x - 7, y + 6, x + 4, y + 8, 0x70FFFFFF);
+        oval(g, x + 10, y + 6, 4, 3, 0xFFE8456B);
+        oval(g, x + 17, y + 7, 4, 3, 0xFFE8456B);
         if (t % 9000 < 3000) {
             String[] say = {"Chào bạn ♡", "Cố lên nha!", "Trade vui nè ♪"};
             String text = say[(int) (t / 9000 % 3)];
-            int tw = font.width(text) + 8;
-            int bx = Math.max(2, x + width / 2 - tw / 2);
+            int tw = font.width(text) + 8, bx = Math.max(2, x - tw / 2);
             g.fill(bx, y - 17, bx + tw, y - 3, 0xF0FFFFFF);
             g.drawString(font, text, bx + 4, y - 14, 0xFF3A2348, false);
         }

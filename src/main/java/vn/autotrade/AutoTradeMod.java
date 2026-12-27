@@ -22,6 +22,9 @@ public class AutoTradeMod implements ClientModInitializer {
         KeyMapping lookKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "Hades Free Look (giu)", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_LEFT_ALT, KeyMapping.Category.MISC));
+        KeyMapping rotateKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "Hades xoay ban thiet ke", InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_R, KeyMapping.Category.MISC));
         Trader trader = new Trader();
         FreeCam freeCam = new FreeCam();
         ClientTickEvents.START_CLIENT_TICK.register(freeCam::tick);
@@ -31,6 +34,7 @@ public class AutoTradeMod implements ClientModInitializer {
             if (trader.running) freeCam.off();
             trader.tick(mc);
             if (trader.running) Builder.INSTANCE.on = false;
+            while (rotateKey.consumeClick()) Builder.INSTANCE.rotate();
             Builder.INSTANCE.tick(mc);
             FreeLook.tick(mc, lookKey);
         });

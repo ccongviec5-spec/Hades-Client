@@ -438,7 +438,7 @@ public class Trader {
             if (foodTries == 0 || timer > 60) {
                 if (++foodTries > 3) { giveUpEat(mc, p, "Không mua được cà rốt vàng"); return; }
                 p.closeContainer();
-                p.connection.sendCommand("shop food");
+                p.connection.sendCommand("shop open food");
                 boughtFood = false;
                 timer = 0;
             }
