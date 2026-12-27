@@ -19,6 +19,9 @@ public class AutoTradeMod implements ClientModInitializer {
         KeyMapping camKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "Hades Free Cam", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_V, KeyMapping.Category.MISC));
+        KeyMapping lookKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "Hades Free Look (giu)", InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_LEFT_ALT, KeyMapping.Category.MISC));
         Trader trader = new Trader();
         FreeCam freeCam = new FreeCam();
         ClientTickEvents.START_CLIENT_TICK.register(freeCam::tick);
@@ -27,6 +30,7 @@ public class AutoTradeMod implements ClientModInitializer {
             while (camKey.consumeClick()) freeCam.toggle(trader);
             if (trader.running) freeCam.off();
             trader.tick(mc);
+            FreeLook.tick(mc, lookKey);
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("autotrade", "status"),
                 (graphics, delta) -> {

@@ -70,7 +70,8 @@ final class PathFinder {
 
     private static boolean reached(Level level, Player player, BlockPos pos, Vec3 goal) {
         double x = pos.getX() + 0.5, z = pos.getZ() + 0.5;
-        if (Math.hypot(goal.x - x, goal.z - z) > 2.3 || Math.abs(goal.y - (pos.getY() + 1.2)) > 2) return false;
+        double flat = Math.hypot(goal.x - x, goal.z - z), up = goal.y - (pos.getY() + 1.62);
+        if (flat > 2.3 || up > 3.3 || up < -2.5 || Math.hypot(flat, up) > 4.0) return false;
         BlockHitResult hit = level.clip(new ClipContext(new Vec3(x, pos.getY() + 1.62, z), goal,
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(BlockPos.containing(goal));
