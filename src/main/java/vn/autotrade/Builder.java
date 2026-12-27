@@ -180,7 +180,8 @@ public class Builder {
         timer = 0;
         if (pending != null) { place(mc, p); return; }
         if (adjust(mc, p)) return;
-        pending = choose(mc, p);
+        if (path == null && p.getDeltaMovement().horizontalDistance() > 0.01) return; // chờ đứng hẳn
+        pending = path == null ? choose(mc, p) : null;
         if (pending != null) {
             stopWalking(mc);
             idle = 0;
@@ -232,6 +233,9 @@ public class Builder {
                     if (!easyRedstone) return new Plan(pos, slot, hit, face, base, yaw, pitch);
                     BlockState got = block.getStateForPlacement(new BlockPlaceContext(p, InteractionHand.MAIN_HAND,
                             stack, new BlockHitResult(hit, face, base, false)));
+                    boolean sideways = want.getProperties().stream().anyMatch(x -> x.getName().equals("facing"))
+                            && got != null && got.toString().matches(".*facing=(north|south|east|west).*");
+                    if (sideways && Math.abs(pitch) > 38) continue; // đứng gần quá, cần lùi ra
                     if (got != null && matches(want, got)) return new Plan(pos, slot, hit, face, base, yaw, pitch);
                 }
             }
@@ -262,6 +266,14 @@ public class Builder {
         }
         pending = null;
         p.getInventory().setSelectedSlot(now.slot);
+        if (Math.abs(p.getYRot() - now.yaw) > 1 || Math.abs(p.getXRot() - now.pitch) > 1) return; // bị xoay chuột
+        BlockState want = plan.get(now.pos.subtract(origin));
+        if (want == null) return;
+        if (easyRedstone) {
+            BlockState got = want.getBlock().getStateForPlacement(new BlockPlaceContext(p, InteractionHand.MAIN_HAND,
+                    p.getMainHandItem(), new BlockHitResult(now.hit, now.face, now.base, false)));
+            if (got == null || !matches(want, got)) return;
+        }
         mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(now.hit, now.face, now.base, false));
         p.swing(InteractionHand.MAIN_HAND);
     }
@@ -323,7 +335,7 @@ public class Builder {
                 p.setXRot(0);
                 BlockState got = want.getBlock().getStateForPlacement(new BlockPlaceContext(p, InteractionHand.MAIN_HAND,
                         stack, new BlockHitResult(Vec3.atCenterOf(pos.below()).add(0, 0.5, 0), Direction.UP, pos.below(), false)));
-                if (got != null && matches(want, got)) return pos.relative(look.getOpposite(), 2);
+                if (got != null && matches(want, got)) return pos.relative(look.getOpposite(), 3);
             }
             return null;
         } finally {
