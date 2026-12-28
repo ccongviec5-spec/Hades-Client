@@ -185,6 +185,12 @@ public class Builder {
             p.setXRot(easyPitch);
         }
         if (ticks % 8 == 0) drawFrame(mc, p);
+        if (on && origin != null && ticks % 40 == 0) {
+            left = 0;
+            for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
+                if (mc.level.getBlockState(origin.offset(e.getKey())).canBeReplaced()) left++;
+            }
+        }
         if (on && buying != null) {
             auction(mc, p);
             return;
@@ -227,6 +233,7 @@ public class Builder {
             Items.DEEPSLATE, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF);
 
     private boolean sneaking;
+    private int nextScan;
     public boolean cleanup = true;
     private final java.util.Set<BlockPos> scaffolds = new java.util.HashSet<>(); // chỉ block kê do bot đặt
     private BlockPos mining;
@@ -236,7 +243,11 @@ public class Builder {
     private BlockPos box;
     private int boxTries, boxOpen;
     public boolean buyAh;                        // tự mua trên /ah (mặc định tắt)
-    public int maxUnit = 1000, budget = 1;       // giá tối đa mỗi món ($), tổng tiền tối đa (triệu $)
+    public int budget = 5;                       // tổng tiền tối đa (triệu $)
+    public int preview = 600;                    // số block xem trước tối đa
+    private int left;
+    private boolean opening;
+    private final java.util.Set<BlockPos> supply = new java.util.HashSet<>(); // rương vật liệu đã đánh dấu
     private double spent, cost;
     private Item buying;
     private int buyCount, haveBefore, ahWait, ahTries;
@@ -318,7 +329,9 @@ public class Builder {
     private void work(Minecraft mc, LocalPlayer p) {
         if (target != null && !mc.level.getBlockState(target).canBeReplaced()) target = null;
         if (target == null) {
+            if (ticks < nextScan) return;
             target = nextTarget(mc, p);
+            if (target == null) nextScan = ticks + 20;
             tries = 0;
             standY = null;
             if (target == null) {
@@ -360,6 +373,7 @@ public class Builder {
     private void findSpot(Minecraft mc, LocalPlayer p, BlockState want, int slot) {
         BlockPos aimAt = target;
         double[] height = {0};
+        int[] budgetAim = {150};
         PathFinder.accept = cell -> {
             if (Math.abs(cell.getX() - aimAt.getX()) > 4 || Math.abs(cell.getZ() - aimAt.getZ()) > 4 || cell.equals(aimAt) || cell.above().equals(aimAt)
                     || (tries > 8 && cell.equals(p.blockPosition()))) return false;
@@ -367,7 +381,7 @@ public class Builder {
                 if (h > 0 && (!mc.level.getBlockState(cell.above(h + 1)).canBeReplaced()
                         || plan.containsKey(cell.above(h - 1).subtract(origin)) || cell.above(h - 1).equals(aimAt))) return false;
                 Vec3 eye = new Vec3(cell.getX() + 0.5, cell.getY() + h + 1.62, cell.getZ() + 0.5);
-                if (eye.distanceTo(Vec3.atCenterOf(aimAt)) <= 4.3 && aim(mc, p, eye, aimAt, want, slot) != null) {
+                if (eye.distanceTo(Vec3.atCenterOf(aimAt)) <= 4.3 && budgetAim[0]-- > 0 && aim(mc, p, eye, aimAt, want, slot) != null) {
                     height[0] = h;
                     return true;
                 }
@@ -387,6 +401,20 @@ public class Builder {
     }
 
     // đi tới rương gần nhất (ngoài công trình) để lấy thứ còn thiếu
+    /** Cầm rương hoặc shulker rồi chuột phải vào rương: đánh dấu / bỏ đánh dấu kho vật liệu. */
+    public InteractionResult markSupply(Player player, Level world, InteractionHand hand, BlockHitResult hit) {
+        Item held = player.getItemInHand(hand).getItem();
+        if (opening || on || !world.isClientSide() || player.isShiftKeyDown() || !(held == Items.CHEST
+                || Block.byItem(held) instanceof net.minecraft.world.level.block.ShulkerBoxBlock)) return InteractionResult.PASS;
+        Block b = world.getBlockState(hit.getBlockPos()).getBlock();
+        if (!(b instanceof net.minecraft.world.level.block.ChestBlock || b instanceof net.minecraft.world.level.block.BarrelBlock
+                || b instanceof net.minecraft.world.level.block.ShulkerBoxBlock)) return InteractionResult.PASS;
+        BlockPos pos = hit.getBlockPos().immutable();
+        boolean added = !supply.remove(pos) && supply.add(pos);
+        say((added ? "Đã đánh dấu kho vật liệu " : "Đã bỏ đánh dấu ") + pos.toShortString() + " (" + supply.size() + " rương)");
+        return InteractionResult.FAIL;
+    }
+
     private boolean fetch(Minecraft mc, LocalPlayer p) {
         need.clear();
         for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
@@ -401,7 +429,10 @@ public class Builder {
         if (p.getInventory().getFreeSlot() < 0) { status = "Túi đầy, cần chỗ để lấy: " + names; return true; }
         if (box == null) {
             BlockPos at = p.blockPosition();
-            for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, -3, -12), at.offset(12, 4, 12))) {
+            for (BlockPos pos : supply) {
+                if (!opened.contains(pos) && (box == null || pos.distSqr(at) < box.distSqr(at))) box = pos;
+            }
+            if (supply.isEmpty()) for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, -3, -12), at.offset(12, 4, 12))) {
                 Block b = mc.level.getBlockState(pos).getBlock();
                 if (!(b instanceof net.minecraft.world.level.block.ChestBlock
                         || b instanceof net.minecraft.world.level.block.BarrelBlock
@@ -418,7 +449,9 @@ public class Builder {
             if (++boxTries > 4) { opened.add(box); box = null; return true; }
             p.setYRot((float) Math.toDegrees(Math.atan2(hit.getLocation().z - p.getZ(), hit.getLocation().x - p.getX())) - 90f);
             boxOpen = 0;
+            opening = true;
             mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit);
+            opening = false;
             resumeAt = ticks + 10;
             return true;
         }
@@ -455,15 +488,13 @@ public class Builder {
 
     private boolean startBuying(LocalPlayer p) {
         if (p.getInventory().getFreeSlot() < 0 || spent >= budget * 1_000_000.0) return false;
-        if (!restock) { // không lấy từ rương thì tự đếm đồ còn thiếu
-            need.clear();
-            Minecraft mc = Minecraft.getInstance();
-            plan.forEach((pos, state) -> {
-                if (mc.level.getBlockState(origin.offset(pos)).canBeReplaced()) need.merge(state.getBlock().asItem(), 1, Integer::sum);
-            });
-        }
+        need.clear();
+        Minecraft mc = Minecraft.getInstance();
+        plan.forEach((pos, state) -> {
+            if (mc.level.getBlockState(origin.offset(pos)).canBeReplaced()) need.merge(state.getBlock().asItem(), 1, Integer::sum);
+        });
         for (Item item : need.keySet()) {
-            if (unavailable.contains(item) || slotOf(p, item) >= 0) continue;
+            if (unavailable.contains(item) || countOf(p, item) >= need.get(item)) continue;
             buying = item;
             cost = 0;
             ahWait = 100;
@@ -528,18 +559,19 @@ public class Builder {
             return;
         }
         int best = -1;
-        double bestUnit = maxUnit;
+        double bestUnit = Double.MAX_VALUE;
+        int missing = Math.max(1, need.getOrDefault(buying, 1) - countOf(p, buying));
         for (int i = 0; i < 45; i++) {
             ItemStack stack = menu.getSlot(i).getItem();
             if (!stack.is(buying)) continue;
             double price = Trader.price(stack);
             if (price < 0 || spent + price > budget * 1_000_000.0) continue;
-            double unit = price / stack.getCount();
-            if (unit <= bestUnit) { best = i; bestUnit = unit; }
+            double unit = price / Math.min(stack.getCount(), missing); // giá cho mỗi cái thực sự cần
+            if (unit < bestUnit) { best = i; bestUnit = unit; }
         }
         if (best < 0) {
             unavailable.add(buying);
-            stopBuying(p, "Không có " + name + " giá ≤ $" + maxUnit + "/món");
+            stopBuying(p, "Không có " + name + " trong số tiền còn lại");
             return;
         }
         ItemStack chosen = menu.getSlot(best).getItem();
@@ -752,6 +784,8 @@ public class Builder {
     }
 
     private void walk(Minecraft mc, LocalPlayer p) {
+        // bỏ các điểm trung gian nếu đi thẳng được, khỏi lắc qua lắc lại
+        while (step + 1 < path.size() && straight(mc, p, path.get(step + 1))) step++;
         BlockPos node = path.get(step);
         double dx = node.getX() + 0.5 - p.getX(), dz = node.getZ() + 0.5 - p.getZ();
         boolean last = step == path.size() - 1;
@@ -762,9 +796,25 @@ public class Builder {
             return;
         }
         if (++stuck > 40) { stopWalking(mc); return; }
-        p.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
-        mc.options.keyUp.setDown(true);
+        float off = net.minecraft.util.Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f - p.getYRot());
+        p.setYRot(p.getYRot() + net.minecraft.util.Mth.clamp(off, -40f, 40f));
+        mc.options.keyUp.setDown(Math.abs(off) < 50f);
         mc.options.keyJump.setDown(node.getY() > p.getY() + 0.6 || p.isInWater());
+    }
+
+    private boolean straight(Minecraft mc, LocalPlayer p, BlockPos to) {
+        if (Math.abs(to.getY() - p.getY()) > 0.3) return false;
+        double dx = to.getX() + 0.5 - p.getX(), dz = to.getZ() + 0.5 - p.getZ(), length = Math.hypot(dx, dz);
+        for (double d = 0.3; d <= length; d += 0.3) {
+            for (int side = -1; side <= 1; side += 2) { // kiểm tra theo bề rộng người
+                BlockPos at = BlockPos.containing(p.getX() + dx * d / length - dz / length * 0.35 * side,
+                        p.getY() + 0.1, p.getZ() + dz * d / length + dx / length * 0.35 * side);
+                if (!mc.level.getBlockState(at).getCollisionShape(mc.level, at).isEmpty()
+                        || !mc.level.getBlockState(at.above()).getCollisionShape(mc.level, at.above()).isEmpty()
+                        || mc.level.getBlockState(at.below()).getCollisionShape(mc.level, at.below()).isEmpty()) return false;
+            }
+        }
+        return true;
     }
 
     private void stopWalking(Minecraft mc) {
@@ -784,16 +834,18 @@ public class Builder {
     private void drawFrame(Minecraft mc, LocalPlayer p) {
         ghosts.entrySet().removeIf(e -> {
             boolean gone = !frame || e.getValue().level() != mc.level || !mc.level.getBlockState(e.getKey()).canBeReplaced()
-                    || e.getKey().distSqr(p.blockPosition()) > 700;
+                    || e.getKey().distSqr(p.blockPosition()) > 4900;
             if (gone) mc.level.removeEntity(e.getValue().getId(), Entity.RemovalReason.DISCARDED);
             return gone;
         });
         if (!frame || origin == null) return;
+        int added = 0;
         for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
-            if (ghosts.size() >= 500) break;
-            BlockPos pos = origin.offset(e.getKey());
-            if (ghosts.containsKey(pos) || pos.distSqr(p.blockPosition()) > 576
+            if (ghosts.size() >= preview || added >= 60) break; // thêm dần mỗi đợt để không giật
+            BlockPos rel = e.getKey(), pos = origin.offset(rel);
+            if (ghosts.containsKey(pos) || pos.distSqr(p.blockPosition()) > 4096 || buried(rel)
                     || !mc.level.getBlockState(pos).canBeReplaced()) continue;
+            added++;
             Display.BlockDisplay ghost = new Display.BlockDisplay(EntityType.BLOCK_DISPLAY, mc.level);
             ghost.setId(ghostId--);
             ghost.setPos(pos.getX(), pos.getY(), pos.getZ());
@@ -802,6 +854,13 @@ public class Builder {
             mc.level.addEntity(ghost);
             ghosts.put(pos, ghost);
         }
+    }
+
+    private boolean buried(BlockPos rel) {
+        for (Direction side : Direction.values()) {
+            if (!plan.containsKey(rel.relative(side))) return false;
+        }
+        return true;
     }
 
     private void clearGhosts() {
@@ -828,10 +887,6 @@ public class Builder {
     public void drawHud(GuiGraphics g) {
         Minecraft mc = Minecraft.getInstance();
         if (!on || mc.player == null || mc.options.hideGui || origin == null) return;
-        int left = 0;
-        for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
-            if (mc.level.getBlockState(origin.offset(e.getKey())).canBeReplaced()) left++;
-        }
         String[] lines = {"✿ HADES AUTO BUILD", status, "Còn lại: " + left + " / " + plan.size(), "File: " + fileName()};
         int w = 0;
         for (String l : lines) w = Math.max(w, mc.font.width(l));
