@@ -23,6 +23,7 @@ final class PathFinder {
 
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
+    static java.util.function.Predicate<BlockPos> accept; // điều kiện đích riêng
     static boolean exact; // phải tới đúng ô đích
 
     static List<BlockPos> find(Level level, Player player, Vec3 goal) {
@@ -71,6 +72,7 @@ final class PathFinder {
     }
 
     private static boolean reached(Level level, Player player, BlockPos pos, Vec3 goal) {
+        if (accept != null) return accept.test(pos);
         double x = pos.getX() + 0.5, z = pos.getZ() + 0.5;
         if (exact) return Math.hypot(goal.x - x, goal.z - z) < 0.5 && Math.abs(goal.y - (pos.getY() + 1.2)) < 1.2;
         double flat = Math.hypot(goal.x - x, goal.z - z), up = goal.y - (pos.getY() + 1.62);
