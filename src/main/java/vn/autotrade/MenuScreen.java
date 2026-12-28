@@ -163,6 +163,8 @@ public class MenuScreen extends Screen {
             rows.add(new Slider(t("Tầm đặt", "Place range"), 2, 4, 1, () -> b.range, v -> b.range = v));
             rows.add(new Slider(t("Độ trễ đặt (tick)", "Place delay (ticks)"), 1, 10, 1, () -> b.delay, v -> b.delay = v));
         } else if (page == 4) {
+            rows.add(new Toggle(t("Giao diện màn hình Minecraft", "Minecraft screen theme"),
+                    () -> LoadingDecor.enabled, () -> LoadingDecor.enabled = !LoadingDecor.enabled));
             rows.add(new Toggle(t("Nền 4 mùa", "Season background"), () -> scenery, () -> scenery = !scenery));
             rows.add(new Action(t("Mùa", "Season"), () -> Scenery.SEASON[Scenery.season],
                     () -> Scenery.season = (Scenery.season + 1) % Scenery.SEASON.length));
