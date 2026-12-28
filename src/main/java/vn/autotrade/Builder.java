@@ -172,7 +172,7 @@ public class Builder {
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gameMode == null) { on = false; return; }
         ticks++;
-        if (easyWait > 0 && --easyWait == 0) { // server đã nhận hướng mới, giờ mới đặt
+        if (easyWait > 0 && --easyWait == 0) {
             placing = true;
             mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, easyHit);
             placing = false;
@@ -183,31 +183,19 @@ public class Builder {
         if (ticks % 8 == 0) drawFrame(mc, p);
         if (!on || mc.screen != null) {
             if (pillar > 0) { pillar = 0; mc.options.keyJump.setDown(false); }
+            if (sneaking) { sneaking = false; mc.options.keyShift.setDown(false); }
             stopWalking(mc);
             pending = null;
+            target = null;
             return;
         }
         if (pillar > 0) { pillarUp(mc, p); return; }
-        if (back > 0) { // lùi ra khỏi chỗ cần đặt
-            mc.options.keyDown.setDown(--back > 0);
-            return;
-        }
-        if (path != null) walk(mc, p);
+        if (path != null) { walk(mc, p); return; }
         if (++timer < delay) return;
         timer = 0;
         if (pending != null) { place(mc, p); return; }
-        if (adjust(mc, p)) return;
-        if (path == null && p.getDeltaMovement().horizontalDistance() > 0.01) return; // chờ đứng hẳn
-        pending = path == null ? choose(mc, p) : null;
-        if (pending != null) {
-            stopWalking(mc);
-            idle = 0;
-            p.setYRot(pending.yaw); // quay trước, lượt sau mới đặt để server nhận đúng hướng
-            p.setXRot(pending.pitch);
-        } else if (autoWalk && path == null && ++idle > 3) {
-            idle = 0;
-            if (!startPillar(mc, p)) findPath(mc, p);
-        }
+        if (sneaking) { sneaking = false; mc.options.keyShift.setDown(false); }
+        if (!adjust(mc, p)) work(mc, p);
     }
 
     private int pillar, easyWait;
@@ -220,44 +208,9 @@ public class Builder {
             Items.NETHERRACK, Items.STONE,
             Items.DEEPSLATE, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF);
 
-    // block cần đặt ở trên cao: nhảy lên và kê block dưới chân
-    private boolean startPillar(Minecraft mc, LocalPlayer p) {
-        if (!autoWalk || !p.onGround() || plan.containsKey(p.blockPosition().subtract(origin))) return false;
-        BlockPos low = null;
-        for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
-            BlockPos pos = origin.offset(e.getKey());
-            if ((low == null || pos.getY() < low.getY()) && skip.getOrDefault(pos, 0) <= ticks
-                    && mc.level.getBlockState(pos).canBeReplaced()
-                    && slotOf(p, e.getValue().getBlock().asItem()) >= 0) low = pos;
-        }
-        if (low == null || low.getY() - p.getBlockY() < 2) return false;
-        BlockPos stand = standFor(mc, p, low, plan.get(low.subtract(origin)));
-        BlockPos under = stand != null ? stand : low;
-        double limit = stand != null ? 0.8 : 3.5;
-        if (Math.hypot(under.getX() + 0.5 - p.getX(), under.getZ() + 0.5 - p.getZ()) > limit) { // tới chỗ kê trước
-            PathFinder.exact = stand != null;
-            path = PathFinder.find(mc.level, p, new Vec3(under.getX() + 0.5, p.getY() + 1.2, under.getZ() + 0.5));
-            PathFinder.exact = false;
-            step = 0;
-            stuck = 0;
-            if (path == null) skip.put(low, ticks + 100);
-            return path != null;
-        }
-        for (int i = 0; i < 36; i++) {
-            if (!SCAFFOLD.contains(p.getInventory().getItem(i).getItem())) continue;
-            if (i > 8) { // chuyển lên thanh tay, lượt sau mới nhảy
-                mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, i,
-                        p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
-                return true;
-            }
-            p.getInventory().setSelectedSlot(i);
-            pillar = 20;
-            pillarY = p.getY();
-            return true;
-        }
-        say("Cần đá cuội hoặc đất trong túi để kê lên cao");
-        return false;
-    }
+    private boolean sneaking;
+    private BlockPos target;   // làm xong block này mới qua block khác
+    private int tries;
 
     private void pillarUp(Minecraft mc, LocalPlayer p) {
         pillar--;
@@ -302,23 +255,82 @@ public class Builder {
         return InteractionResult.PASS;
     }
 
-    private Plan choose(Minecraft mc, LocalPlayer p) {
-        BlockPos at = BlockPos.containing(p.getEyePosition());
-        Plan best = null;
-        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-range, -range, -range), at.offset(range, range, range))) {
-            BlockState want = plan.get(pos.subtract(origin));
-            if (want == null || (best != null && pos.getY() >= best.pos.getY())) continue;
-            if (!mc.level.getBlockState(pos).canBeReplaced()) continue;
-            int slot = slotOf(p, want.getBlock().asItem());
-            if (slot < 0) continue;
-            if (p.getBoundingBox().intersects(new AABB(pos))) {
-                if (autoWalk && pos.getY() >= p.blockPosition().getY()) back = 5;
-                continue;
-            }
-            Plan found = aim(mc, p, pos.immutable(), want, slot);
-            if (found != null) best = found;
+    // chọn block thấp nhất, gần nhất còn thiếu
+    private BlockPos nextTarget(Minecraft mc, LocalPlayer p) {
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
+            BlockPos pos = origin.offset(e.getKey());
+            double score = pos.getY() * 1000.0 + Math.sqrt(pos.distSqr(p.blockPosition()));
+            if (score >= bestScore || skip.getOrDefault(pos, 0) > ticks || !mc.level.getBlockState(pos).canBeReplaced()
+                    || slotOf(p, e.getValue().getBlock().asItem()) < 0) continue;
+            best = pos;
+            bestScore = score;
         }
         return best;
+    }
+
+    private void work(Minecraft mc, LocalPlayer p) {
+        if (target != null && !mc.level.getBlockState(target).canBeReplaced()) target = null;
+        if (target == null) {
+            target = nextTarget(mc, p);
+            tries = 0;
+            if (target == null) return;
+        }
+        if (++tries > 60) { giveUp("Không đặt được block ở " + target.toShortString() + ", bỏ qua"); return; }
+        BlockState want = plan.get(target.subtract(origin));
+        int slot = slotOf(p, want.getBlock().asItem());
+        if (slot < 0) { target = null; return; }
+        if (p.getDeltaMovement().horizontalDistance() > 0.01) return; // chờ đứng hẳn
+        if (!p.getBoundingBox().intersects(new AABB(target))) { // đặt được từ chỗ đang đứng thì khỏi đi
+            pending = aim(mc, p, target, want, slot);
+            if (pending != null) {
+                p.setYRot(pending.yaw);
+                p.setXRot(pending.pitch);
+                return;
+            }
+        }
+        if (!autoWalk) return;
+        BlockPos stand = standFor(mc, p, target, want);
+        if (stand == null) { // block không cần hướng: đứng cách 2 block về phía mình
+            Direction side = Direction.getApproximateNearest(p.getX() - target.getX() - 0.5, 0, p.getZ() - target.getZ() - 0.5);
+            stand = target.relative(side, 2);
+        }
+        double away = Math.hypot(stand.getX() + 0.5 - p.getX(), stand.getZ() + 0.5 - p.getZ());
+        if (away > 0.6) {
+            PathFinder.exact = true;
+            path = PathFinder.find(mc.level, p, new Vec3(stand.getX() + 0.5, p.getY() + 1.2, stand.getZ() + 0.5));
+            PathFinder.exact = false;
+            if (path == null) path = PathFinder.find(mc.level, p, Vec3.atCenterOf(target));
+            step = 0;
+            stuck = 0;
+            if (path == null) giveUp("Không có đường tới " + target.toShortString());
+        } else if (target.getY() - p.getBlockY() >= 2 && p.onGround()) {
+            jumpUp(mc, p);
+        }
+    }
+
+    private void giveUp(String why) {
+        say(why);
+        skip.put(target, ticks + 600);
+        target = null;
+    }
+
+    // đưa đá cuội / đất lên tay rồi nhảy kê
+    private void jumpUp(Minecraft mc, LocalPlayer p) {
+        for (int i = 0; i < 36; i++) {
+            if (!SCAFFOLD.contains(p.getInventory().getItem(i).getItem())) continue;
+            if (i > 8) {
+                mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, i,
+                        p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
+                return;
+            }
+            p.getInventory().setSelectedSlot(i);
+            pillar = 20;
+            pillarY = p.getY();
+            return;
+        }
+        giveUp("Cần đá cuội hoặc đất trong túi để kê lên cao");
     }
 
     // thử các mặt tựa và hướng nhìn, chọn cách cho ra đúng hướng như bản thiết kế
@@ -344,7 +356,7 @@ public class Builder {
                             stack, new BlockHitResult(hit, face, base, false)));
                     boolean sideways = want.getProperties().stream().anyMatch(x -> x.getName().equals("facing"))
                             && got != null && got.toString().matches(".*facing=(north|south|east|west).*");
-                    if (sideways && Math.abs(pitch) > 38) continue; // đứng gần quá, cần lùi ra
+                    if (sideways && !(block instanceof net.minecraft.world.level.block.HopperBlock) && Math.abs(pitch) > 40) continue; // đứng gần quá, cần lùi ra
                     if (got != null && matches(want, got)) return new Plan(pos, slot, hit, face, base, yaw, pitch);
                 }
             }
@@ -367,6 +379,15 @@ public class Builder {
 
     private void place(Minecraft mc, LocalPlayer p) {
         Plan now = pending;
+        BlockState below = mc.level.getBlockState(now.base);
+        Block bb = below.getBlock();
+        boolean opens = below.hasBlockEntity() || bb instanceof CraftingTableBlock || bb instanceof DoorBlock
+                || bb instanceof TrapDoorBlock || bb instanceof ButtonBlock || bb instanceof LeverBlock;
+        if (opens && !p.isShiftKeyDown()) { // ngồi trước, lượt sau mới đặt
+            sneaking = true;
+            mc.options.keyShift.setDown(true);
+            return;
+        }
         if (now.slot > 8) { // đưa lên thanh tay trước
             mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, now.slot,
                     p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
@@ -405,33 +426,6 @@ public class Builder {
             }
         }
         return false;
-    }
-
-    private void findPath(Minecraft mc, LocalPlayer p) {
-        BlockPos best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
-            BlockPos pos = origin.offset(e.getKey());
-            double score = pos.getY() * 1000.0 + Math.sqrt(pos.distSqr(p.blockPosition()));
-            if (score >= bestScore || skip.getOrDefault(pos, 0) > ticks || !mc.level.getBlockState(pos).canBeReplaced()) continue;
-            if (slotOf(p, e.getValue().getBlock().asItem()) < 0) continue;
-            boolean supported = false;
-            for (Direction side : Direction.values()) supported |= !mc.level.getBlockState(pos.relative(side)).canBeReplaced();
-            if (supported) { best = pos; bestScore = score; }
-        }
-        if (best == null) return;
-        goal = best;
-        skip.put(best, ticks + 200); // đến nơi mà không đặt được thì tạm bỏ qua
-        path = null;
-        BlockPos stand = standFor(mc, p, best, plan.get(best.subtract(origin)));
-        if (stand != null) {
-            PathFinder.exact = true;
-            path = PathFinder.find(mc.level, p, new Vec3(stand.getX() + 0.5, stand.getY() + 1.2, stand.getZ() + 0.5));
-            PathFinder.exact = false;
-        }
-        if (path == null) path = PathFinder.find(mc.level, p, Vec3.atCenterOf(best));
-        step = 0;
-        stuck = 0;
     }
 
     /** Chỗ cần đứng để khi nhìn vào block thì nó quay đúng hướng. */
@@ -532,11 +526,7 @@ public class Builder {
 
     // tránh tựa vào rương, cửa... vì bấm vào sẽ mở chúng
     private boolean usable(Minecraft mc, LocalPlayer p, BlockPos base) {
-        BlockState s = mc.level.getBlockState(base);
-        Block b = s.getBlock();
-        if (s.canBeReplaced() || s.hasBlockEntity() && !p.isShiftKeyDown() || b instanceof CraftingTableBlock
-                || b instanceof DoorBlock || b instanceof TrapDoorBlock || b instanceof ButtonBlock
-                || b instanceof LeverBlock) return false;
+        if (mc.level.getBlockState(base).canBeReplaced()) return false;
         return p.getEyePosition().distanceTo(Vec3.atCenterOf(base)) <= range + 0.5;
     }
 }
