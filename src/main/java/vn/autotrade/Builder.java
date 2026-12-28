@@ -210,6 +210,7 @@ public class Builder {
             Items.DEEPSLATE, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF);
 
     private boolean sneaking;
+    private final Map<BlockPos, Integer> adjustAt = new HashMap<>();
     private Double standY;
     private String status = "";
     private BlockPos target;   // làm xong block này mới qua block khác
@@ -379,6 +380,7 @@ public class Builder {
                 if (!usable(mc, eye, base)) continue;
                 Direction face = side.getOpposite();
                 Vec3 center = Vec3.atCenterOf(base).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
+                if (eye.subtract(center).dot(new Vec3(face.getStepX(), face.getStepY(), face.getStepZ())) <= 0.05) continue;
                 for (double dy : face.getAxis().isVertical() ? new double[] {0} : new double[] {-0.25, 0.25}) {
                     Vec3 hit = center.add(0, dy, 0);
                     Vec3 look = hit.subtract(eye);
@@ -450,11 +452,13 @@ public class Builder {
         for (BlockPos pos : BlockPos.betweenClosed(at.offset(-3, -3, -3), at.offset(3, 3, 3))) {
             BlockState want = plan.get(pos.subtract(origin)), got = mc.level.getBlockState(pos);
             if (want == null || got.getBlock() != want.getBlock()) continue;
+            if (adjustAt.getOrDefault(pos.immutable(), 0) > ticks) continue;
             for (Property<?> prop : want.getProperties()) {
                 if (!(prop.getName().equals("delay") || prop.getName().equals("mode"))) continue;
                 String kind = want.getBlock().getDescriptionId();
                 if (!(kind.endsWith("repeater") || kind.endsWith("comparator"))) continue;
                 if (got.getValue(prop).equals(want.getValue(prop))) continue;
+                adjustAt.put(pos.immutable(), ticks + 12);
                 mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND,
                         new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos.immutable(), false));
                 return true;
@@ -579,7 +583,11 @@ public class Builder {
 
     // tránh tựa vào rương, cửa... vì bấm vào sẽ mở chúng
     private boolean usable(Minecraft mc, Vec3 eye, BlockPos base) {
-        if (mc.level.getBlockState(base).canBeReplaced()) return false;
+        BlockState under = mc.level.getBlockState(base);
+        Block kind = under.getBlock();
+        if (under.canBeReplaced() || kind instanceof net.minecraft.world.level.block.DiodeBlock
+                || kind instanceof net.minecraft.world.level.block.RedStoneWireBlock
+                || kind instanceof net.minecraft.world.level.block.NoteBlock) return false;
         return eye.distanceTo(Vec3.atCenterOf(base)) <= range + 0.5;
     }
 }
