@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
@@ -217,7 +218,7 @@ public class MenuScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         if (mx < left && Scenery.click(mx, my)) return true;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             if (over(mx, my, left + 8, top + 44 + i * 34, SIDE - 16, 30)) {
                 page = i;
                 scroll = 0;
@@ -392,7 +393,6 @@ public class MenuScreen extends Screen {
         bold(g, query.isEmpty() ? names[page] : t("Kết quả: ", "Results: ") + rows.size(), left + SIDE + 14, top + 34);
         if (query.isEmpty()) {
             g.drawString(font, about[page], left + SIDE + 14, top + 45, GREY, false);
-            if (page == 5) g.drawString(font, musicStatus, left + SIDE + 14, top + 46, GREY, false);
             if (page < 4) toggle(g, left + W - 44, top + 37, moduleOn());
         }
         for (int i = scroll; i < rows.size() && i < scroll + SHOWN; i++) {
