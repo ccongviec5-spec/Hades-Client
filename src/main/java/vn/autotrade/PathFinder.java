@@ -34,7 +34,7 @@ final class PathFinder {
         best.put(start, 0.0);
         open.add(new Node(start, 0, 0));
         int visited = 0;
-        while (!open.isEmpty() && visited++ < 6000) {
+        while (!open.isEmpty() && visited++ < (accept != null ? 1500 : 6000)) {
             Node n = open.poll();
             if (n.cost > best.get(n.pos)) continue;
             if (reached(level, player, n.pos, goal)) {

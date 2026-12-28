@@ -188,8 +188,10 @@ public class Builder {
             stopWalking(mc);
             pending = null;
             target = null;
+            if (mc.screen != null) resumeAt = ticks + 40;
             return;
         }
+        if (ticks < resumeAt) return;
         if (pillar > 0) { pillarUp(mc, p); return; }
         if (path != null) { walk(mc, p); return; }
         if (++timer < delay) return;
@@ -210,6 +212,7 @@ public class Builder {
             Items.DEEPSLATE, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF);
 
     private boolean sneaking;
+    private int resumeAt, nextSearch;
     private final Map<BlockPos, Integer> adjustAt = new HashMap<>();
     private Double standY;
     private String status = "";
@@ -314,6 +317,8 @@ public class Builder {
         }
         if (!autoWalk) { status = "Hãy lại gần " + target.toShortString(); return; }
         status = "Đang đi tới chỗ đặt " + name;
+        if (ticks < nextSearch) return;
+        nextSearch = ticks + 20;
         findSpot(mc, p, want, slot);
     }
 
@@ -322,8 +327,8 @@ public class Builder {
         BlockPos aimAt = target;
         double[] height = {0};
         PathFinder.accept = cell -> {
-            if (cell.distSqr(aimAt) > 80 || cell.equals(aimAt) || cell.above().equals(aimAt)) return false;
-            for (int h = 0; h <= 6; h++) {
+            if (Math.abs(cell.getX() - aimAt.getX()) > 4 || Math.abs(cell.getZ() - aimAt.getZ()) > 4 || cell.equals(aimAt) || cell.above().equals(aimAt)) return false;
+            for (int h = 0; h <= 4; h++) {
                 if (h > 0 && (!mc.level.getBlockState(cell.above(h + 1)).canBeReplaced()
                         || plan.containsKey(cell.above(h - 1).subtract(origin)) || cell.above(h - 1).equals(aimAt))) return false;
                 Vec3 eye = new Vec3(cell.getX() + 0.5, cell.getY() + h + 1.62, cell.getZ() + 0.5);
@@ -359,6 +364,7 @@ public class Builder {
             if (i > 8) {
                 mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, i,
                         p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
+                resumeAt = ticks + 10;
                 return;
             }
             p.getInventory().setSelectedSlot(i);
@@ -428,6 +434,7 @@ public class Builder {
         if (now.slot > 8) { // đưa lên thanh tay trước
             mc.gameMode.handleInventoryMouseClick(p.inventoryMenu.containerId, now.slot,
                     p.getInventory().getSelectedSlot(), ClickType.SWAP, p);
+            resumeAt = ticks + 10;
             pending = null;
             return;
         }
