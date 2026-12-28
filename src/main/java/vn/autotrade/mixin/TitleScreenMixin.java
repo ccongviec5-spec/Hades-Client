@@ -1,7 +1,7 @@
 package vn.autotrade.mixin;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,8 +17,8 @@ public class TitleScreenMixin {
     private void onInit(CallbackInfo ci) {
         if (!hadesShownOnce) {
             hadesShownOnce = true;
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.setScreen(new HadesSplashScreen(new HadesTitleScreen()));
+            Minecraft mc = Minecraft.getInstance();
+            mc.setScreen(new HadesSplashScreen(new HadesTitleScreen()));
             ci.cancel();
         }
     }
