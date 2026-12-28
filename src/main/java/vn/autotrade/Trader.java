@@ -246,7 +246,7 @@ public class Trader {
     private static final Pattern PRICE = Pattern.compile("\\$\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([KkᴋMmᴍBbʙ]?)\\s*");
 
     /** Giá đọc từ mô tả; -1 nếu không chắc chắn (khi đó không bao giờ bấm). */
-    private static double price(ItemStack stack) {
+    static double price(ItemStack stack) {
         ItemLore lore = stack.get(DataComponents.LORE);
         if (lore == null) return -1;
         double found = -1;

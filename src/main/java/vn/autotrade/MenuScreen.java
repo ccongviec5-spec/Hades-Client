@@ -103,6 +103,12 @@ public class MenuScreen extends Screen {
             rows.add(new Toggle(t("Khung xem trước", "Preview"), () -> b.frame, () -> b.frame = !b.frame));
             rows.add(new Toggle(t("Tự dọn block kê", "Clean scaffold"), () -> b.cleanup, () -> b.cleanup = !b.cleanup));
             rows.add(new Toggle(t("Tự lấy đồ trong rương", "Restock from chests"), () -> b.restock, () -> b.restock = !b.restock));
+            rows.add(new Toggle(t("Tự mua trên /ah", "Buy from /ah"), () -> b.buyAh, () -> b.buyAh = !b.buyAh));
+            rows.add(new Action(t("Giá tối đa mỗi món", "Max price per item"), () -> "$" + b.maxUnit,
+                    () -> b.maxUnit = b.maxUnit >= 50000 ? 100 : b.maxUnit == 100 ? 500 : b.maxUnit == 500 ? 1000
+                            : b.maxUnit == 1000 ? 5000 : b.maxUnit == 5000 ? 10000 : 50000));
+            rows.add(new Action(t("Tổng tiền tối đa", "Total budget"), () -> "$" + b.budget + "M",
+                    () -> b.budget = b.budget >= 50 ? 1 : b.budget == 1 ? 5 : b.budget == 5 ? 20 : 50));
             rows.add(new Toggle("Easy Redstone", () -> b.easyRedstone, () -> b.easyRedstone = !b.easyRedstone));
             rows.add(new Slider(t("Tầm đặt", "Place range"), 2, 4, 1, () -> b.range, v -> b.range = v));
             rows.add(new Slider(t("Độ trễ đặt (tick)", "Place delay (ticks)"), 1, 10, 1, () -> b.delay, v -> b.delay = v));

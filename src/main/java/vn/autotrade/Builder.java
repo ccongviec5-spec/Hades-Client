@@ -185,6 +185,11 @@ public class Builder {
             p.setXRot(easyPitch);
         }
         if (ticks % 8 == 0) drawFrame(mc, p);
+        if (on && buying != null) {
+            auction(mc, p);
+            return;
+        }
+        if (!on) { spent = 0; cost = 0; buying = null; unavailable.clear(); }
         if (on && box != null && p.containerMenu != p.inventoryMenu) {
             takeFrom(mc, p);
             return;
@@ -229,7 +234,13 @@ public class Builder {
     private final java.util.Set<BlockPos> opened = new java.util.HashSet<>();
     private final Map<Item, Integer> need = new HashMap<>(); // vật liệu còn thiếu
     private BlockPos box;
-    private int boxTries;
+    private int boxTries, boxOpen;
+    public boolean buyAh;                        // tự mua trên /ah (mặc định tắt)
+    public int maxUnit = 1000, budget = 1;       // giá tối đa mỗi món ($), tổng tiền tối đa (triệu $)
+    private double spent, cost;
+    private Item buying;
+    private int buyCount, haveBefore, ahWait, ahTries;
+    private final java.util.Set<Item> unavailable = new java.util.HashSet<>();
     private int mineTicks;
     private int resumeAt, nextSearch;
     private final Map<BlockPos, Integer> adjustAt = new HashMap<>();
@@ -313,6 +324,7 @@ public class Builder {
             if (target == null) {
                 status = "Chờ: không còn block nào đặt được (kiểm tra vật liệu)";
                 if (restock && fetch(mc, p)) return;
+                if (buyAh && startBuying(p)) return;
                 if (cleanup && !scaffolds.isEmpty()) clean(mc, p);
                 return;
             }
@@ -405,6 +417,7 @@ public class Builder {
         if (hit != null) {
             if (++boxTries > 4) { opened.add(box); box = null; return true; }
             p.setYRot((float) Math.toDegrees(Math.atan2(hit.getLocation().z - p.getZ(), hit.getLocation().x - p.getX())) - 90f);
+            boxOpen = 0;
             mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit);
             resumeAt = ticks + 10;
             return true;
@@ -417,7 +430,7 @@ public class Builder {
     }
 
     private void takeFrom(Minecraft mc, LocalPlayer p) {
-        if (ticks % 4 != 0) return;
+        if (++boxOpen < 16 || boxOpen % 8 != 0) return; // chờ server gửi đồ, rồi lấy từ từ
         var menu = p.containerMenu;
         if (p.getInventory().getFreeSlot() >= 0) {
             for (int i = 0; i < menu.slots.size() - 36; i++) {
@@ -438,6 +451,103 @@ public class Builder {
         box = null;
         p.closeContainer();
         resumeAt = ticks + 10;
+    }
+
+    private boolean startBuying(LocalPlayer p) {
+        if (p.getInventory().getFreeSlot() < 0 || spent >= budget * 1_000_000.0) return false;
+        if (!restock) { // không lấy từ rương thì tự đếm đồ còn thiếu
+            need.clear();
+            Minecraft mc = Minecraft.getInstance();
+            plan.forEach((pos, state) -> {
+                if (mc.level.getBlockState(origin.offset(pos)).canBeReplaced()) need.merge(state.getBlock().asItem(), 1, Integer::sum);
+            });
+        }
+        for (Item item : need.keySet()) {
+            if (unavailable.contains(item) || slotOf(p, item) >= 0) continue;
+            buying = item;
+            cost = 0;
+            ahWait = 100;
+            ahTries = 0;
+            return true;
+        }
+        return false;
+    }
+
+    private static int countOf(LocalPlayer p, Item item) {
+        int n = 0;
+        for (int i = 0; i < 36; i++) {
+            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
+        }
+        return n;
+    }
+
+    private void stopBuying(LocalPlayer p, String why) {
+        if (p.containerMenu != p.inventoryMenu) p.closeContainer();
+        say(why);
+        buying = null;
+        cost = 0;
+        resumeAt = ticks + 20;
+    }
+
+    private void auction(Minecraft mc, LocalPlayer p) {
+        ahWait++;
+        String name = BuiltInRegistries.ITEM.getKey(buying).getPath().replace('_', ' ');
+        status = "Đang mua " + name + " trên /ah (đã tiêu $" + (long) spent + ")";
+        if (cost > 0 && countOf(p, buying) > haveBefore) { // hàng đã về túi
+            spent += cost;
+            say("Đã mua " + name + " giá $" + (long) cost);
+            stopBuying(p, "Tổng đã tiêu $" + (long) spent);
+            return;
+        }
+        if (!(p.containerMenu instanceof net.minecraft.world.inventory.ChestMenu menu)) {
+            if (ahWait < 60) return;
+            if (++ahTries > 3 || cost > 0) {
+                unavailable.add(buying);
+                stopBuying(p, "Không mua được " + name + " (hết tiền?)");
+                return;
+            }
+            p.connection.sendCommand("ah " + name);
+            ahWait = 0;
+            return;
+        }
+        if (ahWait < 20) return; // chờ bảng tải đủ
+        if (menu.getRowCount() == 3) { // bảng "xác nhận mua"
+            ItemStack shown = menu.getSlot(13).getItem();
+            if (menu.getSlot(16).getItem().isEmpty()) return;
+            boolean right = cost > 0 && shown.is(buying) && shown.getCount() == buyCount && Trader.price(shown) <= cost;
+            mc.gameMode.handleInventoryMouseClick(menu.containerId, right ? 16 : 10, 0, ClickType.PICKUP, p);
+            if (!right) cost = 0;
+            ahWait = 0;
+            return;
+        }
+        if (menu.getRowCount() != 6) return;
+        if (cost > 0) { // đã bấm mà chưa thấy hàng
+            if (ahWait < 80) return;
+            unavailable.add(buying);
+            stopBuying(p, "Bấm mua " + name + " nhưng không nhận được hàng");
+            return;
+        }
+        int best = -1;
+        double bestUnit = maxUnit;
+        for (int i = 0; i < 45; i++) {
+            ItemStack stack = menu.getSlot(i).getItem();
+            if (!stack.is(buying)) continue;
+            double price = Trader.price(stack);
+            if (price < 0 || spent + price > budget * 1_000_000.0) continue;
+            double unit = price / stack.getCount();
+            if (unit <= bestUnit) { best = i; bestUnit = unit; }
+        }
+        if (best < 0) {
+            unavailable.add(buying);
+            stopBuying(p, "Không có " + name + " giá ≤ $" + maxUnit + "/món");
+            return;
+        }
+        ItemStack chosen = menu.getSlot(best).getItem();
+        cost = Trader.price(chosen);
+        buyCount = chosen.getCount();
+        haveBefore = countOf(p, buying);
+        mc.gameMode.handleInventoryMouseClick(menu.containerId, best, 0, ClickType.PICKUP, p);
+        ahWait = 0;
     }
 
     private BlockHitResult face(Minecraft mc, LocalPlayer p, BlockPos pos) {
@@ -644,7 +754,9 @@ public class Builder {
     private void walk(Minecraft mc, LocalPlayer p) {
         BlockPos node = path.get(step);
         double dx = node.getX() + 0.5 - p.getX(), dz = node.getZ() + 0.5 - p.getZ();
-        if (Math.hypot(dx, dz) < 0.35) {
+        boolean last = step == path.size() - 1;
+        if (last && Math.hypot(dx, dz) < 0.6) mc.options.keyShift.setDown(true); // đi chậm để đứng đúng giữa ô
+        if (Math.hypot(dx, dz) < (last ? 0.15 : 0.35)) {
             stuck = 0;
             if (++step >= path.size()) stopWalking(mc);
             return;
@@ -659,6 +771,7 @@ public class Builder {
         if (path == null && back == 0) return;
         path = null;
         back = 0;
+        mc.options.keyShift.setDown(false);
         mc.options.keyUp.setDown(false);
         mc.options.keyDown.setDown(false);
         mc.options.keyJump.setDown(false);
