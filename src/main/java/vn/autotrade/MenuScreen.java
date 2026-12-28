@@ -29,6 +29,7 @@ public class MenuScreen extends Screen {
     private static final int W = 440, H = 250, SIDE = 128, ROW = 17, SHOWN = 11;
     private static final int INK = 0xFF292929, GREY = 0xFF87857E, PAPER = 0xFFF8F7F2;
     private static final int PICK = 0xFFFFF0B8, ON = 0xFF9BCDF5, OFF = 0xFFEEEEEA, ACCENT = 0xFFD8C5FF;
+    private static final int PEACH = 0xFFFFCBA4;
     private static boolean scenery;
     private static final Path LANG = FabricLoader.getInstance().getConfigDir().resolve("hades-lang.txt");
     private static boolean english = Files.exists(LANG);
