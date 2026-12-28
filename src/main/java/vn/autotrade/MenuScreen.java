@@ -30,6 +30,10 @@ public class MenuScreen extends Screen {
     private static final int INK = 0xFF292929, GREY = 0xFF87857E, PAPER = 0xFFF8F7F2;
     private static final int PICK = 0xFFFFF0B8, ON = 0xFF9BCDF5, OFF = 0xFFEEEEEA, ACCENT = 0xFFD8C5FF;
     private static final int PEACH = 0xFFFFCBA4;
+    // Music Center: điều khiển trình phát media hệ thống và HUD mini-player.
+    private static boolean musicOverlay;
+    private static int musicSource; // 0 = Spotify, 1 = YouTube Music
+    private static String musicStatus = "Sẵn sàng";
     private static boolean scenery;
     private static final Path LANG = FabricLoader.getInstance().getConfigDir().resolve("hades-lang.txt");
     private static boolean english = Files.exists(LANG);
@@ -79,7 +83,7 @@ public class MenuScreen extends Screen {
             addRows(page);
             return;
         }
-        for (int i = 0; i < 5; i++) addRows(i);
+        for (int i = 0; i < 6; i++) addRows(i);
         rows.removeIf(r -> !r.name().toLowerCase().contains(q));
         scroll = Math.min(scroll, Math.max(0, rows.size() - SHOWN));
     }
@@ -91,6 +95,29 @@ public class MenuScreen extends Screen {
             else Files.deleteIfExists(LANG);
         } catch (IOException e) {
             // không lưu được thì chỉ đổi cho lần chơi này
+        }
+    }
+
+    /**
+     * Gửi phím media chuẩn của Windows tới ứng dụng đang giữ phiên phát nhạc
+     * (Spotify hoặc trình duyệt đang phát YouTube Music).
+     */
+    private static void mediaKey(int virtualKey) {
+        if (!System.getProperty("os.name", "").toLowerCase().contains("win")) {
+            musicStatus = t("Điều khiển media hiện hỗ trợ Windows", "Media controls currently support Windows");
+            return;
+        }
+        String script = "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;" +
+                "public static class HadesMediaKeys{[DllImport(\"user32.dll\")] " +
+                "public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extraInfo);}';" +
+                "[HadesMediaKeys]::keybd_event(" + virtualKey + ",0,0,[UIntPtr]::Zero);" +
+                "[HadesMediaKeys]::keybd_event(" + virtualKey + ",0,2,[UIntPtr]::Zero)";
+        try {
+            new ProcessBuilder("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                    "-WindowStyle", "Hidden", "-Command", script).redirectErrorStream(true).start();
+            musicStatus = t("Đã gửi lệnh tới trình phát media Windows", "Sent command to Windows media player");
+        } catch (IOException | SecurityException e) {
+            musicStatus = t("Không gửi được lệnh media", "Could not send media command");
         }
     }
 
@@ -134,7 +161,7 @@ public class MenuScreen extends Screen {
             rows.add(new Toggle("Easy Redstone", () -> b.easyRedstone, () -> b.easyRedstone = !b.easyRedstone));
             rows.add(new Slider(t("Tầm đặt", "Place range"), 2, 4, 1, () -> b.range, v -> b.range = v));
             rows.add(new Slider(t("Độ trễ đặt (tick)", "Place delay (ticks)"), 1, 10, 1, () -> b.delay, v -> b.delay = v));
-        } else {
+        } else if (page == 4) {
             rows.add(new Toggle(t("Nền 4 mùa", "Season background"), () -> scenery, () -> scenery = !scenery));
             rows.add(new Action(t("Mùa", "Season"), () -> Scenery.SEASON[Scenery.season],
                     () -> Scenery.season = (Scenery.season + 1) % Scenery.SEASON.length));
@@ -144,6 +171,30 @@ public class MenuScreen extends Screen {
                     () -> Scenery.hour = (Scenery.hour + 1) % Scenery.HOUR.length));
             rows.add(new Action("Ngôn ngữ / Language", () -> t("Tiếng Việt", "English"), () -> { setEnglish(!english); build(); }));
             rows.add(new Action(t("Nhạc chill", "Chill music"), () -> t("Mở web", "Open web"),
+                    () -> ConfirmLinkScreen.confirmLinkNow(this, "https://www.youtube.com/@LofiGirl/live")));
+        } else {
+            rows.add(new Toggle(t("Mini-player nổi", "Floating mini-player"),
+                    () -> musicOverlay, () -> musicOverlay = !musicOverlay));
+            rows.add(new Action(t("Nguồn nhạc", "Music source"),
+                    () -> musicSource == 0 ? "Spotify" : "YouTube Music",
+                    () -> musicSource = (musicSource + 1) % 2));
+            rows.add(new Action(t("Mở Spotify", "Open Spotify"), () -> "↗",
+                    () -> ConfirmLinkScreen.confirmLinkNow(this, "https://open.spotify.com/")));
+            rows.add(new Action(t("Mở YouTube Music", "Open YouTube Music"), () -> "↗",
+                    () -> ConfirmLinkScreen.confirmLinkNow(this, "https://music.youtube.com/")));
+            rows.add(new Action(t("Bài trước", "Previous track"), () -> "◀",
+                    () -> mediaKey(0xB1)));
+            rows.add(new Action(t("Phát / Tạm dừng", "Play / Pause"), () -> "▶ / Ⅱ",
+                    () -> mediaKey(0xB3)));
+            rows.add(new Action(t("Bài tiếp theo", "Next track"), () -> "▶",
+                    () -> mediaKey(0xB0)));
+            rows.add(new Action(t("Giảm âm lượng", "Volume down"), () -> "−",
+                    () -> mediaKey(0xAE)));
+            rows.add(new Action(t("Tăng âm lượng", "Volume up"), () -> "+",
+                    () -> mediaKey(0xAF)));
+            rows.add(new Action(t("Tắt tiếng", "Mute"), () -> "×",
+                    () -> mediaKey(0xAD)));
+            rows.add(new Action(t("Mở Lofi Girl", "Open Lofi Girl"), () -> "↗",
                     () -> ConfirmLinkScreen.confirmLinkNow(this, "https://www.youtube.com/@LofiGirl/live")));
         }
     }
@@ -314,13 +365,14 @@ public class MenuScreen extends Screen {
         bold(g, "HADES ✦", left + 14, top + 13);
         g.drawString(font, "by Hadesior", left + 14, top + 25, GREY, false);
         g.fill(left + SIDE, top + 10, left + SIDE + 1, top + H - 10, INK);
-        String[] names = {"Auto Trade", "Auto AH", "Free Cam", "Auto Build", t("Chung", "General")};
+        String[] names = {"Auto Trade", "Auto AH", "Free Cam", "Auto Build", t("Chung", "General"), "Music"};
         String[] about = {t("Tự trade với dân làng", "Trades with villagers"), t("Săn đồ rẻ trên /ah", "Snipes cheap listings"),
                 t("Camera bay tự do", "Free flying camera"), t("Xây theo bản thiết kế", "Builds schematics"),
-                t("Giao diện và âm nhạc", "Look and music")};
-        boolean[] on = {trader.running, trader.autoAh, cam.on(), Builder.INSTANCE.on, false};
-        Item[] icons = {Items.EMERALD, Items.GOLD_INGOT, Items.ENDER_EYE, Items.BRICKS, Items.COMPASS};
-        for (int i = 0; i < 5; i++) {
+                t("Giao diện và âm nhạc", "Look and music"),
+                t("Spotify, YouTube Music và media keys", "Spotify, YouTube Music and media keys")};
+        boolean[] on = {trader.running, trader.autoAh, cam.on(), Builder.INSTANCE.on, false, false};
+        Item[] icons = {Items.EMERALD, Items.GOLD_INGOT, Items.ENDER_EYE, Items.BRICKS, Items.COMPASS, Items.JUKEBOX};
+        for (int i = 0; i < 6; i++) {
             int y = top + 44 + i * 34;
             boolean hover = over(mx, my, left + 8, y, SIDE - 16, 30);
             if (i == page) {
@@ -340,6 +392,7 @@ public class MenuScreen extends Screen {
         bold(g, query.isEmpty() ? names[page] : t("Kết quả: ", "Results: ") + rows.size(), left + SIDE + 14, top + 34);
         if (query.isEmpty()) {
             g.drawString(font, about[page], left + SIDE + 14, top + 45, GREY, false);
+            if (page == 5) g.drawString(font, musicStatus, left + SIDE + 14, top + 46, GREY, false);
             if (page < 4) toggle(g, left + W - 44, top + 37, moduleOn());
         }
         for (int i = scroll; i < rows.size() && i < scroll + SHOWN; i++) {
@@ -371,6 +424,28 @@ public class MenuScreen extends Screen {
         }
         for (var child : children()) {
             if (child instanceof EditBox field) field.render(g, mx, my, delta);
+        }
+    }
+
+    /** Mini-player nổi ở góc trên bên phải HUD; chỉ hiển thị nguồn đã chọn, không giả lập metadata bài hát. */
+    public static void renderMusicHud(GuiGraphics g) {
+        if (!musicOverlay) return;
+        Minecraft mc = Minecraft.getInstance();
+        int x = Math.max(8, mc.getWindow().getGuiScaledWidth() - 158);
+        int y = 10;
+        box(g, x + 2, y + 3, 150, 30, 0x50000000);
+        box(g, x, y, 150, 30, INK);
+        box(g, x + 1, y + 1, 148, 28, PAPER);
+        box(g, x + 6, y + 6, 18, 18, PICK);
+        g.renderItem(new ItemStack(Items.JUKEBOX), x + 7, y + 7);
+        g.drawString(mc.font, "HADES MUSIC", x + 30, y + 6, INK, false);
+        String source = musicSource == 0 ? "Spotify" : "YouTube Music";
+        int color = musicSource == 0 ? 0xFF1DB954 : 0xFFE34B43;
+        g.drawString(mc.font, source, x + 30, y + 17, color, false);
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 5; i++) {
+            int bar = 3 + (int) (Math.abs(Math.sin(now / 170.0 + i * 0.8)) * 7);
+            g.fill(x + 111 + i * 6, y + 24 - bar, x + 114 + i * 6, y + 24, color);
         }
     }
 

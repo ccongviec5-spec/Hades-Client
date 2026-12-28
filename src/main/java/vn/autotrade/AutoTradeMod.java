@@ -43,6 +43,7 @@ public class AutoTradeMod implements ClientModInitializer {
                     freeCam.frame();
                     trader.drawHud(graphics);
                     Builder.INSTANCE.drawHud(graphics);
+                    MenuScreen.renderMusicHud(graphics);
                 });
         UseBlockCallback.EVENT.register(trader::markChest);
         UseBlockCallback.EVENT.register(Builder.INSTANCE::markSupply);
