@@ -96,6 +96,18 @@ public final class LoadingDecor {
         loadingCard(g, "HADES • WORLD LOADING", "Dang nap the gioi va cac chunk...");
     }
 
+    /** Màn hình tạm dừng: giữ nguyên menu vanilla, chỉ thêm dấu nhận diện nhỏ. */
+    public static void pause(GuiGraphics g) {
+        if (!enabled) return;
+        brand(g, 12, 12, "PAUSED");
+    }
+
+    /** Các tác vụ có ProgressListener: giữ nguyên % tiến trình gốc của Minecraft. */
+    public static void progress(GuiGraphics g) {
+        if (!enabled) return;
+        loadingCard(g, "HADES • WORKING", "Minecraft is processing the current task...");
+    }
+
     /** Nạp/cập nhật resource pack: không che thanh tiến trình thật của Minecraft. */
     public static void resources(GuiGraphics g) {
         if (!enabled) return;
