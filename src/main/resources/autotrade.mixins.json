@@ -2,6 +2,18 @@
   "required": false,
   "package": "vn.autotrade.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["CameraMixin", "EntityMixin", "BlockDisplayAccessor", "DisplayAccessor"],
+  "client": [
+    "CameraMixin",
+    "EntityMixin",
+    "BlockDisplayAccessor",
+    "DisplayAccessor",
+    "TitleScreenMixin",
+    "JoinMultiplayerScreenMixin",
+    "ConnectScreenMixin",
+    "LevelLoadingScreenMixin",
+    "LoadingOverlayMixin",
+    "ProgressScreenMixin",
+    "PauseScreenMixin"
+  ],
   "injectors": { "defaultRequire": 0 }
 }
