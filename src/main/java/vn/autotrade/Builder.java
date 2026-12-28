@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.player.Player;
@@ -154,6 +156,7 @@ public class Builder {
         LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return;
         origin = p.blockPosition();
+        scaffolds.clear();
         clearGhosts();
         say("Góc công trình: " + origin.toShortString() + " (trải về +X và +Z)");
     }
@@ -182,10 +185,16 @@ public class Builder {
             p.setXRot(easyPitch);
         }
         if (ticks % 8 == 0) drawFrame(mc, p);
+        if (on && box != null && p.containerMenu != p.inventoryMenu) {
+            takeFrom(mc, p);
+            return;
+        }
         if (!on || mc.screen != null) {
+            if (!on) { box = null; opened.clear(); }
             if (pillar > 0) { pillar = 0; mc.options.keyJump.setDown(false); }
             if (sneaking) { sneaking = false; mc.options.keyShift.setDown(false); }
             stopWalking(mc);
+            if (mining != null) { mining = null; mc.options.keyAttack.setDown(false); }
             pending = null;
             target = null;
             if (mc.screen != null) resumeAt = ticks + 40;
@@ -193,6 +202,7 @@ public class Builder {
         }
         if (ticks < resumeAt) return;
         if (pillar > 0) { pillarUp(mc, p); return; }
+        if (mining != null) { mine(mc, p); return; }
         if (path != null) { walk(mc, p); return; }
         if (++timer < delay) return;
         timer = 0;
@@ -212,6 +222,15 @@ public class Builder {
             Items.DEEPSLATE, Items.ANDESITE, Items.DIORITE, Items.GRANITE, Items.TUFF);
 
     private boolean sneaking;
+    public boolean cleanup = true;
+    private final java.util.Set<BlockPos> scaffolds = new java.util.HashSet<>(); // chỉ block kê do bot đặt
+    private BlockPos mining;
+    public boolean restock = true;
+    private final java.util.Set<BlockPos> opened = new java.util.HashSet<>();
+    private final Map<Item, Integer> need = new HashMap<>(); // vật liệu còn thiếu
+    private BlockPos box;
+    private int boxTries;
+    private int mineTicks;
     private int resumeAt, nextSearch;
     private final Map<BlockPos, Integer> adjustAt = new HashMap<>();
     private Double standY;
@@ -228,6 +247,7 @@ public class Builder {
             mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(
                     new Vec3(p.getX(), base.getY() + 1, p.getZ()), Direction.UP, base, false));
             p.swing(InteractionHand.MAIN_HAND);
+            scaffolds.add(base.above());
             pillar = 0;
         }
         if (pillar == 0) mc.options.keyJump.setDown(false);
@@ -292,16 +312,18 @@ public class Builder {
             standY = null;
             if (target == null) {
                 status = "Chờ: không còn block nào đặt được (kiểm tra vật liệu)";
+                if (restock && fetch(mc, p)) return;
+                if (cleanup && !scaffolds.isEmpty()) clean(mc, p);
                 return;
             }
         }
         BlockState want = plan.get(target.subtract(origin));
         String name = new ItemStack(want.getBlock().asItem()).getHoverName().getString();
-        if (++tries > 60) { giveUp("Không đặt được " + name + " ở " + target.toShortString() + ", bỏ qua"); return; }
+        if (++tries > 40) { giveUp("Không đặt được " + name + " ở " + target.toShortString() + ", bỏ qua"); return; }
         int slot = slotOf(p, want.getBlock().asItem());
         if (slot < 0) { target = null; return; }
         if (p.getDeltaMovement().horizontalDistance() > 0.01) return; // chờ đứng hẳn
-        if (!p.getBoundingBox().intersects(new AABB(target))) { // đặt được từ chỗ đang đứng thì khỏi đi
+        if (tries <= 8 && !p.getBoundingBox().intersects(new AABB(target))) { // đặt được từ chỗ đang đứng thì khỏi đi
             pending = aim(mc, p, p.getEyePosition(), target, want, slot);
             if (pending != null) {
                 status = "Đang đặt " + name;
@@ -327,7 +349,8 @@ public class Builder {
         BlockPos aimAt = target;
         double[] height = {0};
         PathFinder.accept = cell -> {
-            if (Math.abs(cell.getX() - aimAt.getX()) > 4 || Math.abs(cell.getZ() - aimAt.getZ()) > 4 || cell.equals(aimAt) || cell.above().equals(aimAt)) return false;
+            if (Math.abs(cell.getX() - aimAt.getX()) > 4 || Math.abs(cell.getZ() - aimAt.getZ()) > 4 || cell.equals(aimAt) || cell.above().equals(aimAt)
+                    || (tries > 8 && cell.equals(p.blockPosition()))) return false;
             for (int h = 0; h <= 4; h++) {
                 if (h > 0 && (!mc.level.getBlockState(cell.above(h + 1)).canBeReplaced()
                         || plan.containsKey(cell.above(h - 1).subtract(origin)) || cell.above(h - 1).equals(aimAt))) return false;
@@ -349,6 +372,125 @@ public class Builder {
         }
         BlockPos end = path.get(path.size() - 1);
         standY = height[0] > 0 ? end.getY() + height[0] : null;
+    }
+
+    // đi tới rương gần nhất (ngoài công trình) để lấy thứ còn thiếu
+    private boolean fetch(Minecraft mc, LocalPlayer p) {
+        need.clear();
+        for (Map.Entry<BlockPos, BlockState> e : plan.entrySet()) {
+            if (mc.level.getBlockState(origin.offset(e.getKey())).canBeReplaced()) {
+                need.merge(e.getValue().getBlock().asItem(), 1, Integer::sum);
+            }
+        }
+        need.entrySet().removeIf(e -> slotOf(p, e.getKey()) >= 0);
+        if (need.isEmpty()) return false;
+        String names = String.join(", ", need.keySet().stream()
+                .map(i -> new ItemStack(i).getHoverName().getString()).limit(3).toList());
+        if (p.getInventory().getFreeSlot() < 0) { status = "Túi đầy, cần chỗ để lấy: " + names; return true; }
+        if (box == null) {
+            BlockPos at = p.blockPosition();
+            for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, -3, -12), at.offset(12, 4, 12))) {
+                Block b = mc.level.getBlockState(pos).getBlock();
+                if (!(b instanceof net.minecraft.world.level.block.ChestBlock
+                        || b instanceof net.minecraft.world.level.block.BarrelBlock
+                        || b instanceof net.minecraft.world.level.block.ShulkerBoxBlock)) continue;
+                if (opened.contains(pos) || plan.containsKey(pos.subtract(origin))) continue;
+                if (box == null || pos.distSqr(at) < box.distSqr(at)) box = pos.immutable();
+            }
+            boxTries = 0;
+            if (box == null) { status = "Thiếu: " + names + " (không còn rương nào)"; return false; }
+        }
+        status = "Đi lấy " + names;
+        BlockHitResult hit = face(mc, p, box);
+        if (hit != null) {
+            if (++boxTries > 4) { opened.add(box); box = null; return true; }
+            p.setYRot((float) Math.toDegrees(Math.atan2(hit.getLocation().z - p.getZ(), hit.getLocation().x - p.getX())) - 90f);
+            mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit);
+            resumeAt = ticks + 10;
+            return true;
+        }
+        path = PathFinder.find(mc.level, p, Vec3.atCenterOf(box));
+        step = 0;
+        stuck = 0;
+        if (path == null) { opened.add(box); box = null; }
+        return true;
+    }
+
+    private void takeFrom(Minecraft mc, LocalPlayer p) {
+        if (ticks % 4 != 0) return;
+        var menu = p.containerMenu;
+        if (p.getInventory().getFreeSlot() >= 0) {
+            for (int i = 0; i < menu.slots.size() - 36; i++) {
+                ItemStack stack = menu.getSlot(i).getItem();
+                if (stack.isEmpty() || need.getOrDefault(stack.getItem(), 0) <= 0) continue;
+                need.merge(stack.getItem(), -stack.getCount(), Integer::sum);
+                mc.gameMode.handleInventoryMouseClick(menu.containerId, i, 0, ClickType.QUICK_MOVE, p);
+                return;
+            }
+        }
+        BlockState s = mc.level.getBlockState(box);
+        opened.add(box);
+        if (s.getBlock() instanceof net.minecraft.world.level.block.ChestBlock
+                && s.getValue(net.minecraft.world.level.block.ChestBlock.TYPE)
+                != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+            opened.add(box.relative(net.minecraft.world.level.block.ChestBlock.getConnectedDirection(s)));
+        }
+        box = null;
+        p.closeContainer();
+        resumeAt = ticks + 10;
+    }
+
+    private BlockHitResult face(Minecraft mc, LocalPlayer p, BlockPos pos) {
+        BlockHitResult ray = mc.level.clip(new ClipContext(p.getEyePosition(), Vec3.atCenterOf(pos),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+        return ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(pos)
+                && p.getEyePosition().distanceTo(ray.getLocation()) <= 4.3 ? ray : null;
+    }
+
+    // dọn block kê: cao nhất trước
+    private void clean(Minecraft mc, LocalPlayer p) {
+        scaffolds.removeIf(s -> !SCAFFOLD.contains(mc.level.getBlockState(s).getBlock().asItem()));
+        BlockPos visible = null, any = null;
+        for (BlockPos s : scaffolds) {
+            if (any == null || s.getY() > any.getY()) any = s;
+            if ((visible == null || s.getY() > visible.getY()) && face(mc, p, s) != null) visible = s;
+        }
+        if (any == null) return;
+        status = "Đang dọn block kê, còn " + scaffolds.size();
+        if (visible != null) {
+            mining = visible;
+            mineTicks = 0;
+            BlockState state = mc.level.getBlockState(visible);
+            int best = p.getInventory().getSelectedSlot();
+            for (int i = 0; i < 9; i++) {
+                if (p.getInventory().getItem(i).getDestroySpeed(state)
+                        > p.getInventory().getItem(best).getDestroySpeed(state)) best = i;
+            }
+            p.getInventory().setSelectedSlot(best);
+            return;
+        }
+        path = PathFinder.find(mc.level, p, Vec3.atCenterOf(any));
+        step = 0;
+        stuck = 0;
+        if (path == null) {
+            say("Không tới được block kê ở " + any.toShortString() + ", bạn tự đập nhé");
+            scaffolds.remove(any);
+        }
+    }
+
+    // chỉ giữ chuột trái khi tâm ngắm đúng vào block kê, tránh đập nhầm máy
+    private void mine(Minecraft mc, LocalPlayer p) {
+        BlockHitResult hit = face(mc, p, mining);
+        if (hit == null || ++mineTicks > 200 || !SCAFFOLD.contains(mc.level.getBlockState(mining).getBlock().asItem())) {
+            if (mineTicks > 200) scaffolds.remove(mining);
+            mining = null;
+            mc.options.keyAttack.setDown(false);
+            return;
+        }
+        Vec3 look = hit.getLocation().subtract(p.getEyePosition());
+        p.setYRot((float) Math.toDegrees(Math.atan2(look.z, look.x)) - 90f);
+        p.setXRot((float) -Math.toDegrees(Math.atan2(look.y, Math.hypot(look.x, look.z))));
+        mc.options.keyAttack.setDown(mc.hitResult instanceof BlockHitResult aim && aim.getBlockPos().equals(mining));
     }
 
     private void giveUp(String why) {
@@ -400,7 +542,7 @@ public class Builder {
                     boolean sideways = want.getProperties().stream().anyMatch(x -> x.getName().equals("facing"))
                             && got != null && got.toString().matches(".*facing=(north|south|east|west).*");
                     if (sideways && !(block instanceof net.minecraft.world.level.block.HopperBlock) && Math.abs(pitch) > 40) continue; // đứng gần quá, cần lùi ra
-                    if (got != null && matches(want, got)) return new Plan(pos, slot, hit, face, base, yaw, pitch);
+                    if (got != null && matches(want, got) && sees(mc, p, eye, hit, base, face)) return new Plan(pos, slot, hit, face, base, yaw, pitch);
                 }
             }
             return null;
@@ -408,6 +550,12 @@ public class Builder {
             p.setYRot(oldYaw);
             p.setXRot(oldPitch);
         }
+    }
+
+    private boolean sees(Minecraft mc, LocalPlayer p, Vec3 eye, Vec3 hit, BlockPos base, Direction face) {
+        Vec3 inside = hit.subtract(face.getStepX() * 0.02, face.getStepY() * 0.02, face.getStepZ() * 0.02);
+        BlockHitResult ray = mc.level.clip(new ClipContext(eye, inside, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p));
+        return ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(base) && ray.getDirection() == face;
     }
 
     private static boolean matches(BlockState want, BlockState got) {

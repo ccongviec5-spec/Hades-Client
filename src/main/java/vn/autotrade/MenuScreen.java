@@ -101,6 +101,8 @@ public class MenuScreen extends Screen {
             rows.add(new Action(t("Số block", "Blocks"), () -> String.valueOf(b.size()), () -> {}));
             rows.add(new Toggle(t("Tự đi theo", "Auto walk"), () -> b.autoWalk, () -> b.autoWalk = !b.autoWalk));
             rows.add(new Toggle(t("Khung xem trước", "Preview"), () -> b.frame, () -> b.frame = !b.frame));
+            rows.add(new Toggle(t("Tự dọn block kê", "Clean scaffold"), () -> b.cleanup, () -> b.cleanup = !b.cleanup));
+            rows.add(new Toggle(t("Tự lấy đồ trong rương", "Restock from chests"), () -> b.restock, () -> b.restock = !b.restock));
             rows.add(new Toggle("Easy Redstone", () -> b.easyRedstone, () -> b.easyRedstone = !b.easyRedstone));
             rows.add(new Slider(t("Tầm đặt", "Place range"), 2, 4, 1, () -> b.range, v -> b.range = v));
             rows.add(new Slider(t("Độ trễ đặt (tick)", "Place delay (ticks)"), 1, 10, 1, () -> b.delay, v -> b.delay = v));
