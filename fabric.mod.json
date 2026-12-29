@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "autotrade",
-  "version": "2.0",
+  "version": "2.3.3",
+  "mixins": ["autotrade.mixins.json"],
   "name": "Hades Client",
   "environment": "client",
   "entrypoints": { "client": ["vn.autotrade.AutoTradeMod"] },

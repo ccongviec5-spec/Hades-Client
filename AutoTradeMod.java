@@ -11,6 +11,8 @@ import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class AutoTradeMod implements ClientModInitializer {
+    public static Trader trader;
+
     @Override
     public void onInitializeClient() {
         KeyMapping menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
@@ -19,7 +21,13 @@ public class AutoTradeMod implements ClientModInitializer {
         KeyMapping camKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "Hades Free Cam", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_V, KeyMapping.Category.MISC));
-        Trader trader = new Trader();
+        KeyMapping lookKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "Hades Free Look (giu)", InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_LEFT_ALT, KeyMapping.Category.MISC));
+        KeyMapping rotateKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "Hades xoay ban thiet ke", InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_R, KeyMapping.Category.MISC));
+        trader = new Trader();
         FreeCam freeCam = new FreeCam();
         ClientTickEvents.START_CLIENT_TICK.register(freeCam::tick);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
@@ -27,12 +35,19 @@ public class AutoTradeMod implements ClientModInitializer {
             while (camKey.consumeClick()) freeCam.toggle(trader);
             if (trader.running) freeCam.off();
             trader.tick(mc);
+            if (trader.running) Builder.INSTANCE.on = false;
+            while (rotateKey.consumeClick()) Builder.INSTANCE.rotate();
+            Builder.INSTANCE.tick(mc);
+            FreeLook.tick(mc, lookKey);
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("autotrade", "status"),
                 (graphics, delta) -> {
                     freeCam.frame();
                     trader.drawHud(graphics);
+                    Builder.INSTANCE.drawHud(graphics);
                 });
         UseBlockCallback.EVENT.register(trader::markChest);
+        UseBlockCallback.EVENT.register(Builder.INSTANCE::markSupply);
+        UseBlockCallback.EVENT.register(Builder.INSTANCE::easy);
     }
 }
