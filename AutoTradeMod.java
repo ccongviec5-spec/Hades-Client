@@ -12,6 +12,8 @@ import org.lwjgl.glfw.GLFW;
 
 public class AutoTradeMod implements ClientModInitializer {
     public static Trader trader;
+    public static FreeCam freeCam;
+    public static KeyMapping openMenuKey; // tham số phím thứ 3 của MenuScreen là phím Free Cam
 
     @Override
     public void onInitializeClient() {
@@ -28,7 +30,8 @@ public class AutoTradeMod implements ClientModInitializer {
                 "Hades xoay ban thiet ke", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_R, KeyMapping.Category.MISC));
         trader = new Trader();
-        FreeCam freeCam = new FreeCam();
+        freeCam = new FreeCam();
+        openMenuKey = camKey;
         ClientTickEvents.START_CLIENT_TICK.register(freeCam::tick);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (menuKey.consumeClick()) mc.setScreen(new MenuScreen(trader, freeCam, camKey));
