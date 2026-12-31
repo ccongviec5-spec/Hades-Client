@@ -52,20 +52,20 @@ public class HadesTitleScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, this.width, this.height, 0xFFFBF3E4);
+        graphics.fill(0, 0, this.width, this.height, 0xFFF3F5F8);
 
         graphics.drawCenteredString(this.font,
-                Component.literal("HADES CLIENT"), this.width / 2, 22, 0xFF3A2E2A);
+                Component.literal("HADES CLIENT"), this.width / 2, 22, 0xFF252A33);
         graphics.drawCenteredString(this.font,
                 Component.literal("v2.3.0 - fixed  |  by Hadesior | AutoTrade & Client Edition"),
-                this.width / 2, 36, 0xFF7A685F);
+                this.width / 2, 36, 0xFF78818D);
 
         int sideW = Math.min(145, (this.width - 340) / 2);
         if (sideW >= 95) {
             int lx = 16;
             int ly = this.height / 2 - 95;
             drawCard(graphics, lx, ly, sideW, 205);
-            graphics.drawString(this.font, Component.literal("HADES QUICK TOOLS"), lx + 8, ly + 8, 0xFF3A2E2A);
+            graphics.drawString(this.font, Component.literal("HADES QUICK TOOLS"), lx + 8, ly + 8, 0xFF252A33);
 
             boolean tradeOn = AutoTradeMod.trader != null && AutoTradeMod.trader.running;
             boolean camOn = AutoTradeMod.freeCam != null && AutoTradeMod.freeCam.on();
@@ -78,12 +78,12 @@ public class HadesTitleScreen extends Screen {
             };
             for (int i = 0; i < tools.length; i++) {
                 int ty = ly + 26 + i * 34;
-                int bg = i == 0 ? 0xFFFFF0C2 : 0xFFFFFFFF;
+                int bg = i == 0 ? 0xFFE9EDF6 : 0xFFFFFFFF;
                 drawCard(graphics, lx + 8, ty, sideW - 16, 28);
                 graphics.fill(lx + 9, ty + 1, lx + sideW - 9, ty + 27, bg);
-                graphics.drawString(this.font, Component.literal(tools[i][0]), lx + 14, ty + 5, 0xFF231F1E);
+                graphics.drawString(this.font, Component.literal(tools[i][0]), lx + 14, ty + 5, 0xFF252A33);
                 if (!tools[i][1].isEmpty()) {
-                    int col = tools[i][1].contains("bật") ? 0xFF1E8E5A : 0xFF7A685F;
+                    int col = tools[i][1].contains("bật") ? 0xFF3446A8 : 0xFF78818D;
                     graphics.drawString(this.font, Component.literal(tools[i][1]), lx + 14, ty + 16, col);
                 }
             }
@@ -91,7 +91,7 @@ public class HadesTitleScreen extends Screen {
             int rx = this.width - sideW - 16;
             int ry = this.height / 2 - 95;
             drawCard(graphics, rx, ry, sideW, 132);
-            graphics.drawString(this.font, Component.literal("STATISTICS / SERVER"), rx + 8, ry + 8, 0xFF3A2E2A);
+            graphics.drawString(this.font, Component.literal("STATISTICS / SERVER"), rx + 8, ry + 8, 0xFF252A33);
 
             int fps = minecraft != null ? minecraft.getFps() : 0;
             String[] stats = {
@@ -102,7 +102,7 @@ public class HadesTitleScreen extends Screen {
             for (int i = 0; i < stats.length; i++) {
                 int sy = ry + 26 + i * 32;
                 drawCard(graphics, rx + 8, sy, sideW - 16, 25);
-                graphics.drawString(this.font, Component.literal(stats[i]), rx + 14, sy + 8, 0xFF231F1E);
+                graphics.drawString(this.font, Component.literal(stats[i]), rx + 14, sy + 8, 0xFF252A33);
             }
         }
 
@@ -113,27 +113,27 @@ public class HadesTitleScreen extends Screen {
         drawCard(graphics, noteX, noteY, noteW, noteH);
 
         for (int x = noteX + 14; x < noteX + noteW - 14; x += 14) {
-            graphics.fill(x, noteY - 6, x + 6, noteY + 4, 0xFF5C4B43);
+            graphics.fill(x, noteY - 6, x + 6, noteY + 4, 0xFF3446A8);
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
         graphics.drawString(this.font,
                 Component.literal("Minecraft 1.21.11/modified/Fabric | HADES CLIENT v2.3.0"),
-                10, this.height - 14, 0xFF5C4B43);
+                10, this.height - 14, 0xFF3446A8);
         String rightFooter = "© Mojang AB. Không phân phối! | Created by Hadesior";
         graphics.drawString(this.font,
                 Component.literal(rightFooter),
                 this.width - this.font.width(rightFooter) - 10,
-                this.height - 14, 0xFF5C4B43);
+                this.height - 14, 0xFF3446A8);
     }
 
     private void drawCard(GuiGraphics g, int x, int y, int w, int h) {
         g.fill(x + 3, y + 3, x + w + 3, y + h + 3, 0x26000000);
-        g.fill(x, y, x + w, y + h, 0xFFFFFDF7);
-        g.fill(x, y, x + w, y + 2, 0xFF3A2E2A);
-        g.fill(x, y + h - 2, x + w, y + h, 0xFF3A2E2A);
-        g.fill(x, y, x + 2, y + h, 0xFF3A2E2A);
-        g.fill(x + w - 2, y, x + w, y + h, 0xFF3A2E2A);
+        g.fill(x, y, x + w, y + h, 0xFFFFFFFF);
+        g.fill(x, y, x + w, y + 2, 0xFF252A33);
+        g.fill(x, y + h - 2, x + w, y + h, 0xFF252A33);
+        g.fill(x, y, x + 2, y + h, 0xFF252A33);
+        g.fill(x + w - 2, y, x + w, y + h, 0xFF252A33);
     }
 }
