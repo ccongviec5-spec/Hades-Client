@@ -31,9 +31,9 @@ import net.minecraft.world.item.Items;
 /** Menu Hades Client: thanh bên chọn module, bảng cài đặt có công tắc và thanh trượt. */
 public class MenuScreen extends Screen {
     private static final int W = 440, H = 250, SIDE = 128, ROW = 17, SHOWN = 11;
-    private static final int INK = 0xFFE6E8EB, GREY = 0xFF9AA0A8, PAPER = 0xFF191B20;
-    private static final int BORDER = 0xFF383C43;
-    private static final int PICK = 0xFF30343B, ON = 0xFFB8C4D0, OFF = 0xFF34383F, ACCENT = 0xFF41464F;
+    private static final int INK = 0xFF252A33, GREY = 0xFF78818D, PAPER = 0xFFF5F6F8;
+    private static final int BORDER = 0xFFD9DEE6;
+    private static final int PICK = 0xFFE9EDF6, ON = 0xFF3446A8, OFF = 0xFF747D89, ACCENT = 0xFFE8EBF1;
     private static boolean scenery;
     private static final Path LANG = FabricLoader.getInstance().getConfigDir().resolve("hades-lang.txt");
     private static boolean english = Files.exists(LANG);
@@ -322,7 +322,7 @@ public class MenuScreen extends Screen {
             Scenery.draw(g, font, width, height);
             Scenery.girl(g, font, Math.max(70, left), height);
         } else { // nền tối phẳng, không vẽ hạt hoặc trang trí mỗi khung hình
-            g.fill(0, 0, width, height, 0xFF101216);
+            g.fill(0, 0, width, height, 0xFFF3F5F8);
         }
         sketch(g, left, top, W, H);
         bold(g, "HADES ✦", left + 14, top + 13);
@@ -338,7 +338,7 @@ public class MenuScreen extends Screen {
             int y = top + 44 + i * 34;
             boolean hover = over(mx, my, left + 8, y, SIDE - 16, 30);
             if (i == page) {
-                box(g, left + 10, y + 3, SIDE - 16, 30, INK);
+                box(g, left + 10, y + 3, SIDE - 16, 30, 0x22000000);
                 card(g, left + 8, y, SIDE - 16, 30, PICK);
             } else {
                 card(g, left + 8, y - (hover ? 1 : 0), SIDE - 16, 30, 0xFFFFFFFF);
