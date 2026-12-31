@@ -305,8 +305,8 @@ public class MenuScreen extends Screen {
         boolean back = p > span;
         int x = left + 130 + (back ? span * 2 - p : p), y = top - 12;
         int head = back ? x - 3 : x + 9, tail = back ? x + 14 : x - 2;
-        card(g, x, y + 3, 15, 8, PEACH);
-        card(g, head, y - 2, 10, 9, PEACH);
+        card(g, x, y + 3, 15, 8, ON);
+        card(g, head, y - 2, 10, 9, ON);
         g.fill(head + 1, y - 4, head + 3, y - 1, INK);
         g.fill(head + 7, y - 4, head + 9, y - 1, INK);
         g.fill(head + (back ? 2 : 6), y + 1, head + (back ? 4 : 8), y + 3, INK);
