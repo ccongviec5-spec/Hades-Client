@@ -31,8 +31,9 @@ import net.minecraft.world.item.Items;
 /** Menu Hades Client: thanh bên chọn module, bảng cài đặt có công tắc và thanh trượt. */
 public class MenuScreen extends Screen {
     private static final int W = 440, H = 250, SIDE = 128, ROW = 17, SHOWN = 11;
-    private static final int INK = 0xFF292929, GREY = 0xFF87857E, PAPER = 0xFFF8F7F2;
-    private static final int PICK = 0xFFFFF0B8, ON = 0xFF9BCDF5, OFF = 0xFFEEEEEA, ACCENT = 0xFFD8C5FF, PEACH = 0xFFFFD9C2;
+    private static final int INK = 0xFFE6E8EB, GREY = 0xFF9AA0A8, PAPER = 0xFF191B20;
+    private static final int BORDER = 0xFF383C43;
+    private static final int PICK = 0xFF30343B, ON = 0xFFB8C4D0, OFF = 0xFF34383F, ACCENT = 0xFF41464F;
     private static boolean scenery;
     private static final Path LANG = FabricLoader.getInstance().getConfigDir().resolve("hades-lang.txt");
     private static boolean english = Files.exists(LANG);
@@ -268,7 +269,7 @@ public class MenuScreen extends Screen {
 
     // thẻ viền mực
     private static void card(GuiGraphics g, int x, int y, int w, int h, int color) {
-        box(g, x, y, w, h, INK);
+        box(g, x, y, w, h, BORDER);
         box(g, x + 1, y + 1, w - 2, h - 2, color);
     }
 
@@ -279,8 +280,8 @@ public class MenuScreen extends Screen {
     }
 
     private static void sketch(GuiGraphics g, int x, int y, int w, int h) {
-        box(g, x + 4, y + 6, w, h, 0x60201F1C);
-        box(g, x - 1, y - 1, w + 2, h + 2, INK);
+        box(g, x + 3, y + 4, w, h, 0x50000000);
+        box(g, x - 1, y - 1, w + 2, h + 2, BORDER);
         box(g, x + 1, y + 1, w - 2, h - 2, PAPER);
     }
 
@@ -320,16 +321,10 @@ public class MenuScreen extends Screen {
         if (scenery) {
             Scenery.draw(g, font, width, height);
             Scenery.girl(g, font, Math.max(70, left), height);
-        } else { // giấy kem rắc hình vẽ nguệch ngoạc
-            g.fill(0, 0, width, height, 0xF2EDEBE3);
-            String[] doodle = {"✦", "♡", "☆", "♪", "✿", "☁"};
-            for (int i = 0; i < 46; i++) {
-                int x = i * 157 % Math.max(1, width - 8), y = i * 89 % Math.max(1, height - 8);
-                text(g, doodle[i % 6], x, y, 0x70807D72);
-            }
+        } else { // nền tối phẳng, không vẽ hạt hoặc trang trí mỗi khung hình
+            g.fill(0, 0, width, height, 0xFF101216);
         }
         sketch(g, left, top, W, H);
-        cat(g);
         bold(g, "HADES ✦", left + 14, top + 13);
         text(g, "by Hadesior", left + 14, top + 25, GREY);
         g.fill(left + SIDE, top + 10, left + SIDE + 1, top + H - 10, INK);
