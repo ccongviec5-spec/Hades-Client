@@ -31,9 +31,8 @@ import net.minecraft.world.item.Items;
 /** Menu Hades Client: thanh bên chọn module, bảng cài đặt có công tắc và thanh trượt. */
 public class MenuScreen extends Screen {
     private static final int W = 440, H = 250, SIDE = 128, ROW = 17, SHOWN = 11;
-    private static final int INK = 0xFF252A33, GREY = 0xFF78818D, PAPER = 0xFFF5F6F8;
-    private static final int BORDER = 0xFFD9DEE6;
-    private static final int PICK = 0xFFE9EDF6, ON = 0xFF3446A8, OFF = 0xFF747D89, ACCENT = 0xFFE8EBF1;
+    private static final int INK = 0xFF0B0D14, TXT = 0xFFF2F4FA, GREY = 0xFFA3AAC0, PAPER = 0xF2161A26, PANEL = 0xFF1E2433, BLUE = 0xFF5B8CFF;
+    private static final int PICK = 0xFF34498A, ON = 0xFF5B8CFF, OFF = 0xFF3A4156, ACCENT = 0xFF5B8CFF, PEACH = 0xFFFFD9C2;
     private static boolean scenery;
     private static final Path LANG = FabricLoader.getInstance().getConfigDir().resolve("hades-lang.txt");
     private static boolean english = Files.exists(LANG);
@@ -51,6 +50,7 @@ public class MenuScreen extends Screen {
     private Slider dragging;
     private boolean binding;
     private int left, top, scroll;
+    private Screen back;
     private String query = "";
 
     public MenuScreen(Trader trader, FreeCam cam, KeyMapping camKey) {
@@ -60,6 +60,11 @@ public class MenuScreen extends Screen {
         this.camKey = camKey;
     }
 
+    public MenuScreen returnTo(Screen s) { back = s; return this; }
+
+    @Override
+    public void onClose() { minecraft.setScreen(back); } // esc: về màn hình trước, không có thì về game
+
     private static String t(String vi, String en) { return english ? en : vi; }
 
     @Override
@@ -68,7 +73,7 @@ public class MenuScreen extends Screen {
         top = (height - H) / 2 + 6;
         EditBox search = new EditBox(font, left + SIDE + 30, top + 13, 170, 12, Component.literal("search"));
         search.setBordered(false);
-        search.setTextColor(INK);
+        search.setTextColor(TXT);
         search.setTextShadow(false);
         search.setValue(query);
         search.setResponder(text -> { query = text; scroll = 0; build(); });
@@ -269,7 +274,7 @@ public class MenuScreen extends Screen {
 
     // thẻ viền mực
     private static void card(GuiGraphics g, int x, int y, int w, int h, int color) {
-        box(g, x, y, w, h, BORDER);
+        box(g, x, y, w, h, INK);
         box(g, x + 1, y + 1, w - 2, h - 2, color);
     }
 
@@ -280,8 +285,8 @@ public class MenuScreen extends Screen {
     }
 
     private static void sketch(GuiGraphics g, int x, int y, int w, int h) {
-        box(g, x + 3, y + 4, w, h, 0x50000000);
-        box(g, x - 1, y - 1, w + 2, h + 2, BORDER);
+        box(g, x + 4, y + 6, w, h, 0x60201F1C);
+        box(g, x - 1, y - 1, w + 2, h + 2, INK);
         box(g, x + 1, y + 1, w - 2, h - 2, PAPER);
     }
 
@@ -295,7 +300,7 @@ public class MenuScreen extends Screen {
     }
 
     private void bold(GuiGraphics g, String text, int x, int y) {
-        g.drawString(font, ui(text).copy().withStyle(ChatFormatting.BOLD), x, y, INK, false);
+        g.drawString(font, ui(text).copy().withStyle(ChatFormatting.BOLD), x, y, TXT, false);
     }
 
     // mèo đi trên mép bảng
@@ -305,15 +310,15 @@ public class MenuScreen extends Screen {
         boolean back = p > span;
         int x = left + 130 + (back ? span * 2 - p : p), y = top - 12;
         int head = back ? x - 3 : x + 9, tail = back ? x + 14 : x - 2;
-        card(g, x, y + 3, 15, 8, ON);
-        card(g, head, y - 2, 10, 9, ON);
-        g.fill(head + 1, y - 4, head + 3, y - 1, INK);
-        g.fill(head + 7, y - 4, head + 9, y - 1, INK);
-        g.fill(head + (back ? 2 : 6), y + 1, head + (back ? 4 : 8), y + 3, INK);
-        g.fill(tail, y - (int) (t / 250 % 2), tail + 2, y + 6, INK);
+        card(g, x, y + 3, 15, 8, PEACH);
+        card(g, head, y - 2, 10, 9, PEACH);
+        g.fill(head + 1, y - 4, head + 3, y - 1, TXT);
+        g.fill(head + 7, y - 4, head + 9, y - 1, TXT);
+        g.fill(head + (back ? 2 : 6), y + 1, head + (back ? 4 : 8), y + 3, TXT);
+        g.fill(tail, y - (int) (t / 250 % 2), tail + 2, y + 6, TXT);
         int step = (int) (t / 160 % 2);
-        g.fill(x + 2 + step, y + 10, x + 4 + step, y + 12, INK);
-        g.fill(x + 11 - step, y + 10, x + 13 - step, y + 12, INK);
+        g.fill(x + 2 + step, y + 10, x + 4 + step, y + 12, TXT);
+        g.fill(x + 11 - step, y + 10, x + 13 - step, y + 12, TXT);
     }
 
     @Override
@@ -321,13 +326,19 @@ public class MenuScreen extends Screen {
         if (scenery) {
             Scenery.draw(g, font, width, height);
             Scenery.girl(g, font, Math.max(70, left), height);
-        } else { // nền tối phẳng, không vẽ hạt hoặc trang trí mỗi khung hình
-            g.fill(0, 0, width, height, 0xFFF3F5F8);
+        } else { // giấy kem rắc hình vẽ nguệch ngoạc
+            g.fill(0, 0, width, height, 0xF2121622);
+            String[] doodle = {"✦", "♡", "☆", "♪", "✿", "☁"};
+            for (int i = 0; i < 46; i++) {
+                int x = i * 157 % Math.max(1, width - 8), y = i * 89 % Math.max(1, height - 8);
+                text(g, doodle[i % 6], x, y, 0x50FFD6E4);
+            }
         }
         sketch(g, left, top, W, H);
+        cat(g);
         bold(g, "HADES ✦", left + 14, top + 13);
         text(g, "by Hadesior", left + 14, top + 25, GREY);
-        g.fill(left + SIDE, top + 10, left + SIDE + 1, top + H - 10, INK);
+        g.fill(left + SIDE, top + 10, left + SIDE + 1, top + H - 10, 0xFF2A3142);
         String[] names = {"Auto Trade", "Auto AH", "Free Cam", "Auto Build", t("Chung", "General")};
         String[] about = {t("Tự trade với dân làng", "Trades with villagers"), t("Săn đồ rẻ trên /ah", "Snipes cheap listings"),
                 t("Camera bay tự do", "Free flying camera"), t("Xây theo bản thiết kế", "Builds schematics"),
@@ -338,18 +349,18 @@ public class MenuScreen extends Screen {
             int y = top + 44 + i * 34;
             boolean hover = over(mx, my, left + 8, y, SIDE - 16, 30);
             if (i == page) {
-                box(g, left + 10, y + 3, SIDE - 16, 30, 0x22000000);
+                box(g, left + 10, y + 3, SIDE - 16, 30, INK);
                 card(g, left + 8, y, SIDE - 16, 30, PICK);
             } else {
-                card(g, left + 8, y - (hover ? 1 : 0), SIDE - 16, 30, 0xFFFFFFFF);
+                card(g, left + 8, y - (hover ? 1 : 0), SIDE - 16, 30, PANEL);
             }
             g.renderItem(new ItemStack(icons[i]), left + 13, y + 7);
             bold(g, names[i], left + 33, y + 6);
             text(g, i == 4 ? "♪" : on[i] ? t("● đang bật", "● on") : t("○ tắt", "○ off"),
-                    left + 33, y + 18, on[i] ? 0xFF2F8F5B : GREY);
+                    left + 33, y + 18, on[i] ? 0xFF6BE38B : GREY);
         }
-        card(g, left + SIDE + 10, top + 8, W - SIDE - 24, 19, 0xFFFFFFFF); // ô tìm kiếm
-        text(g, "⌕", left + SIDE + 17, top + 13, INK);
+        card(g, left + SIDE + 10, top + 8, W - SIDE - 24, 19, PANEL); // ô tìm kiếm
+        text(g, "⌕", left + SIDE + 17, top + 13, TXT);
         if (query.isEmpty()) text(g, t("Tìm chức năng...", "Search..."), left + SIDE + 31, top + 13, GREY);
         bold(g, query.isEmpty() ? names[page] : t("Kết quả: ", "Results: ") + rows.size(), left + SIDE + 14, top + 34);
         if (query.isEmpty()) {
@@ -360,7 +371,7 @@ public class MenuScreen extends Screen {
             Row row = rows.get(i);
             int y = top + 56 + (i - scroll) * ROW;
             if (over(mx, my, left + SIDE + 8, y, W - SIDE - 20, ROW)) box(g, left + SIDE + 8, y, W - SIDE - 20, ROW - 1, PICK);
-            text(g, row.name(), left + SIDE + 14, y + 4, INK);
+            text(g, row.name(), left + SIDE + 14, y + 4, TXT);
             if (row instanceof Toggle toggle) {
                 toggle(g, left + W - 44, y + 2, toggle.on.getAsBoolean());
             } else if (row instanceof Slider slider) {
@@ -369,19 +380,19 @@ public class MenuScreen extends Screen {
                 card(g, x, y + 5, 80, 6, OFF);
                 g.fill(x + 1, y + 6, x + Math.max(1, fill), y + 10, ON);
                 card(g, x + fill - 4, y + 3, 9, 10, 0xFFFFFFFF);
-                card(g, left + W - 48, y + 1, 34, 14, 0xFFFFFFFF);
-                text(g, String.valueOf(v), left + W - 44, y + 4, INK);
+                card(g, left + W - 48, y + 1, 34, 14, PANEL);
+                text(g, String.valueOf(v), left + W - 44, y + 4, TXT);
             } else if (row instanceof Action action) {
                 String v = action.value.get();
                 int w = font.width(ui(v)) + 12;
                 card(g, left + W - 14 - w, y + 1, w, 14, ACCENT);
-                text(g, v, left + W - 8 - w, y + 4, INK);
+                text(g, v, left + W - 8 - w, y + 4, TXT);
             }
         }
         if (rows.size() > SHOWN) { // thanh cuộn
             int track = SHOWN * ROW, size = Math.max(14, track * SHOWN / rows.size());
             int y = top + 56 + (track - size) * scroll / (rows.size() - SHOWN);
-            box(g, left + W - 9, y, 4, size, INK);
+            box(g, left + W - 9, y, 4, size, BLUE);
         }
         for (var child : children()) {
             if (child instanceof EditBox field) field.render(g, mx, my, delta);

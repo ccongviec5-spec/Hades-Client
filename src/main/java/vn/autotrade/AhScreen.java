@@ -77,19 +77,19 @@ public class AhScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float delta) {
-        g.fill(0, 0, width, height, 0xFFF3F5F8);\n        g.fill(left - 10, top - 42, left + COLS * CELL + 10, top + ROWS * CELL + 20, 0xFFFFFFFF);
+        g.fill(left - 8, top - 40, left + COLS * CELL + 8, top + ROWS * CELL + 18, 0xF51A1840);
         g.drawString(font, "Đã chọn: " + trader.ahItems.size() + "  (lăn chuột để xem thêm, Esc để quay lại)",
-                left, top - 35, 0xFF252A33, false);
+                left, top - 35, 0xFFFFE3A8, false);
         for (int i = 0; i < ROWS * COLS && scroll * COLS + i < shown.size(); i++) {
             Item item = shown.get(scroll * COLS + i);
             int x = left + (i % COLS) * CELL, y = top + (i / COLS) * CELL;
             boolean picked = trader.ahItems.contains(BuiltInRegistries.ITEM.getKey(item).toString());
-            g.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, picked ? 0xFF3446A8 : 0xFFE9EDF2);
+            g.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, picked ? 0xFFF29AC4 : 0xD02C2856);
             g.renderItem(new ItemStack(item), x + 2, y + 2);
         }
         Item hover = at(mx, my);
         if (hover != null) {
-            g.drawString(font, new ItemStack(hover).getHoverName().getString(), left, top + ROWS * CELL + 5, 0xFF252A33, true);
+            g.drawString(font, new ItemStack(hover).getHoverName().getString(), left, top + ROWS * CELL + 5, 0xFFFDF6FF, true);
         }
         super.render(g, mx, my, delta);
     }
