@@ -348,7 +348,7 @@ public class Trader {
         now++;
         if (mc.player != null) load(mc);
         if (!running) { // đói thì tự đi mua và ăn, kể cả khi chưa bật trade
-            if (!autoEat || now < eatAt || mc.screen != null || mc.player == null || mc.gameMode == null
+            if (!autoEat || now < eatAt || mc.gui.screen() != null || mc.player == null || mc.gameMode == null
                     || !mc.player.isAlive() || mc.player.isCreative() || mc.player.isSpectator()
                     || mc.player.getFoodData().getFoodLevel() > 14) return;
             running = true;
@@ -479,7 +479,7 @@ public class Trader {
     }
 
     private void find(Minecraft mc, LocalPlayer p) {
-        if (mc.screen instanceof AbstractContainerScreen<?> || timer < 10) return;
+        if (mc.gui.screen() instanceof AbstractContainerScreen<?> || timer < 10) return;
         int crops = (carrot ? count(p, Items.CARROT) : 0) + (potato ? count(p, Items.POTATO) : 0);
         int pumpkins = pumpkin ? count(p, Items.PUMPKIN) : 0;
         int emeralds = count(p, Items.EMERALD);
@@ -612,14 +612,14 @@ public class Trader {
         lastFrame = t;
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
-        if (p == null || !running || !turning || mc.screen instanceof AbstractContainerScreen<?>) return;
+        if (p == null || !running || !turning || mc.gui.screen() instanceof AbstractContainerScreen<?>) return;
         float k = 1f - (float) Math.exp(-dt * 16f);
         p.setYRot(p.getYRot() + Mth.wrapDegrees(wantYaw - p.getYRot()) * k);
         p.setXRot(p.getXRot() + (wantPitch - p.getXRot()) * k);
     }
 
     private void walk(Minecraft mc, LocalPlayer p) {
-        if (mc.screen instanceof AbstractContainerScreen<?>) { release(mc); timer = 0; return; }
+        if (mc.gui.screen() instanceof AbstractContainerScreen<?>) { release(mc); timer = 0; return; }
         if (!toChest && !target.isAlive()) { done(mc, p); return; }
         if (timer > (toChest ? 800 : 400)) {
             if (toChest) { boxFailed(mc, "Không đi tới được rương"); return; }
@@ -990,6 +990,6 @@ public class Trader {
     private static void say(Minecraft mc, String text) {
         lastMsg = text;
         lastMsgAt = System.currentTimeMillis();
-        if (mc.player != null) mc.player.displayClientMessage(Component.literal("[Hades] " + text), false);
+        if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[Hades] " + text));
     }
 }

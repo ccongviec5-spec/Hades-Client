@@ -3,7 +3,7 @@ package vn.autotrade;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
-import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.gui.screens.OptionsScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
@@ -18,7 +18,7 @@ import net.minecraft.world.item.Items;
 
 /** màn hình chính hades: hoàng hôn anh đào, thẻ chọn bên trái, thanh dưới, mèo đi dạo. */
 public final class HadesTitleScreen extends Screen {
-    private static final int BLUE = 0xFF5B8CFF, CARD = 0xD8161A26, CARD_HOT = 0xF0263049, TXT = 0xFFF2F4FA,
+    private static final int BLUE = 0xFFE5E8F0, CARD = 0x9A06070B, CARD_HOT = 0xC8202430, TXT = 0xFFF2F4FA,
             GREY = 0xFFA3AAC0, INK = 0xFF0B0D14, CARD_H = 50;
     private static final String GITHUB = "https://github.com/ccongviec5-spec/Hades-Client";
     private static final String RELEASE = GITHUB + "/releases/latest";
@@ -53,7 +53,7 @@ public final class HadesTitleScreen extends Screen {
     private static Component ui(String s) { return Component.literal(s).withStyle(UI); }
 
     private static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
-        MenuScreen.box(g, x, y, w, h, color);
+        MenuScreen.glass(g, x, y, w, h, color);
     }
 
     // hình tròn đặc, vẽ theo từng dòng
@@ -169,7 +169,7 @@ public final class HadesTitleScreen extends Screen {
         int x = width - 20 - 210, y = 16, w = 210, h = 44;
         box(g, x, y, w, h, CARD);
         String name = minecraft.getUser().getName();
-        disc(g, x + 24, y + h / 2, 13, 0xFFB7A2FF);
+        disc(g, x + 24, y + h / 2, 13, 0xFFE5E8F0);
         label(g, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), x + 20, y + 18, INK, true, false);
         label(g, name, x + 46, y + 11, TXT, true, false);
         label(g, "Đã đăng nhập", x + 46, y + 26, GREY, false, false);
@@ -177,11 +177,11 @@ public final class HadesTitleScreen extends Screen {
 
     private void open(int i) {
         switch (i) {
-            case 0 -> minecraft.setScreen(new SelectWorldScreen(this));
-            case 1 -> minecraft.setScreen(new JoinMultiplayerScreen(this));
-            case 2 -> minecraft.setScreen(new MenuScreen(AutoTradeMod.trader, AutoTradeMod.freeCam,
+            case 0 -> minecraft.setScreenAndShow(new SelectWorldScreen(this));
+            case 1 -> minecraft.setScreenAndShow(new JoinMultiplayerScreen(this));
+            case 2 -> minecraft.setScreenAndShow(new MenuScreen(AutoTradeMod.trader, AutoTradeMod.freeCam,
                     AutoTradeMod.openMenuKey).returnTo(this));
-            default -> minecraft.setScreen(new OptionsScreen(this, minecraft.options));
+            default -> minecraft.setScreenAndShow(new OptionsScreen(this, minecraft.options));
         }
     }
 

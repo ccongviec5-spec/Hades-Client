@@ -31,8 +31,8 @@ import net.minecraft.world.item.Items;
 /** Menu Hades Client: thanh bên chọn module, bảng cài đặt có công tắc và thanh trượt. */
 public class MenuScreen extends Screen {
     private static final int W = 440, H = 250, SIDE = 128, ROW = 17, SHOWN = 11;
-    private static final int INK = 0xFF0B0D14, TXT = 0xFFF2F4FA, GREY = 0xFFA3AAC0, PAPER = 0xF2161A26, PANEL = 0xFF1E2433, BLUE = 0xFF5B8CFF;
-    private static final int PICK = 0xFF34498A, ON = 0xFF5B8CFF, OFF = 0xFF3A4156, ACCENT = 0xFF5B8CFF, PEACH = 0xFFFFD9C2;
+    private static final int INK = 0xFF000000, TXT = 0xFFF2F4FA, GREY = 0xFF9AA0B0, PAPER = 0xB8050608, PANEL = 0x9012151D, BLUE = 0xFFE5E8F0;
+    private static final int PICK = 0xA02E3442, ON = 0xFFE5E8F0, OFF = 0x90404452, ACCENT = 0xB0363C4C, PEACH = 0xFFFFD9C2;
     private static boolean scenery;
     private static final Path LANG = FabricLoader.getInstance().getConfigDir().resolve("hades-lang.txt");
     private static boolean english = Files.exists(LANG);
@@ -63,7 +63,7 @@ public class MenuScreen extends Screen {
     public MenuScreen returnTo(Screen s) { back = s; return this; }
 
     @Override
-    public void onClose() { minecraft.setScreen(back); } // esc: về màn hình trước, không có thì về game
+    public void onClose() { minecraft.setScreenAndShow(back); } // esc: về màn hình trước, không có thì về game
 
     private static String t(String vi, String en) { return english ? en : vi; }
 
@@ -118,7 +118,7 @@ public class MenuScreen extends Screen {
             rows.add(new Action(t("Quên rương bí", "Forget boxes"), () -> String.valueOf(trader.boxCount()), trader::forgetBoxes));
         } else if (page == 1) {
             rows.add(new Action(t("Chọn item", "Pick items"), () -> String.valueOf(trader.ahItems.size()),
-                    () -> minecraft.setScreen(new AhScreen(trader, this))));
+                    () -> minecraft.setScreenAndShow(new AhScreen(trader, this))));
             rows.add(new Slider(t("Giá tối đa ($)", "Max price ($)"), 1, 500, 1, () -> trader.ahMax, v -> trader.ahMax = v));
             rows.add(new Action(t("Săn ngay 30s", "Hunt now 30s"), () -> "▶", () -> { cam.off(); trader.huntNow(); onClose(); }));
         } else if (page == 2) {
@@ -126,6 +126,8 @@ public class MenuScreen extends Screen {
                     () -> binding ? "..." : camKey.getTranslatedKeyMessage().getString(), () -> binding = true));
             rows.add(new Slider(t("Tốc độ bay", "Fly speed"), 4, 32, 2, () -> (int) cam.speed, v -> cam.speed = v));
             rows.add(new Action("Free Look", () -> t("giữ Alt", "hold Alt"), () -> {}));
+            rows.add(new Toggle(t("Fly (G)", "Fly (G)"), () -> Fly.on, () -> Fly.toggle(minecraft)));
+            rows.add(new Slider(t("Tốc độ fly", "Fly speed"), 1, 10, 1, () -> Fly.speed, v -> Fly.speed = v));
         } else if (page == 3) {
             Builder b = Builder.INSTANCE;
             rows.add(new Action(t("File litematic", "Schematic"), b::fileName, b::nextFile));
@@ -273,9 +275,16 @@ public class MenuScreen extends Screen {
     }
 
     // thẻ viền mực
-    private static void card(GuiGraphics g, int x, int y, int w, int h, int color) {
+    // thẻ kính đen: nền trong suốt, dải sáng mờ ở nửa trên, viền sáng dưới đáy
+    static void glass(GuiGraphics g, int x, int y, int w, int h, int tint) {
         box(g, x, y, w, h, INK);
-        box(g, x + 1, y + 1, w - 2, h - 2, color);
+        box(g, x + 1, y + 1, w - 2, h - 2, tint);
+        g.fill(x + 3, y + 2, x + w - 3, y + 2 + (h - 4) / 3, 0x22FFFFFF);
+        g.fill(x + 3, y + h - 3, x + w - 3, y + h - 2, 0x26FFFFFF);
+    }
+
+    private static void card(GuiGraphics g, int x, int y, int w, int h, int color) {
+        glass(g, x, y, w, h, color);
     }
 
     // viên thuốc bật / tắt
@@ -285,9 +294,8 @@ public class MenuScreen extends Screen {
     }
 
     private static void sketch(GuiGraphics g, int x, int y, int w, int h) {
-        box(g, x + 4, y + 6, w, h, 0x60201F1C);
-        box(g, x - 1, y - 1, w + 2, h + 2, INK);
-        box(g, x + 1, y + 1, w - 2, h - 2, PAPER);
+        box(g, x + 4, y + 6, w, h, 0x90000000);
+        glass(g, x, y, w, h, PAPER);
     }
 
     private static final Style UI = Style.EMPTY.withFont(
@@ -327,11 +335,11 @@ public class MenuScreen extends Screen {
             Scenery.draw(g, font, width, height);
             Scenery.girl(g, font, Math.max(70, left), height);
         } else { // giấy kem rắc hình vẽ nguệch ngoạc
-            g.fill(0, 0, width, height, 0xF2121622);
+            g.fill(0, 0, width, height, 0xD0030407);
             String[] doodle = {"✦", "♡", "☆", "♪", "✿", "☁"};
             for (int i = 0; i < 46; i++) {
                 int x = i * 157 % Math.max(1, width - 8), y = i * 89 % Math.max(1, height - 8);
-                text(g, doodle[i % 6], x, y, 0x50FFD6E4);
+                text(g, doodle[i % 6], x, y, 0x30FFFFFF);
             }
         }
         sketch(g, left, top, W, H);

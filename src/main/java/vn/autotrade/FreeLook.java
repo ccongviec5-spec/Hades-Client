@@ -12,7 +12,7 @@ public class FreeLook {
     private static CameraType before;
 
     public static void tick(Minecraft mc, KeyMapping key) {
-        boolean want = key.isDown() && mc.player != null && mc.screen == null;
+        boolean want = key.isDown() && mc.player != null && mc.gui.screen() == null;
         if (want && !active) {
             yaw = mc.player.getYRot();
             pitch = mc.player.getXRot();

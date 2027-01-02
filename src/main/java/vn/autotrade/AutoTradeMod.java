@@ -3,7 +3,7 @@ package vn.autotrade;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.KeyMapping;
@@ -17,16 +17,16 @@ public class AutoTradeMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        KeyMapping menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        KeyMapping menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "Mo menu Hades Client", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
-        KeyMapping camKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        KeyMapping camKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "Hades Free Cam", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_V, KeyMapping.Category.MISC));
-        KeyMapping lookKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        KeyMapping lookKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "Hades Free Look (giu)", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_LEFT_ALT, KeyMapping.Category.MISC));
-        KeyMapping rotateKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        KeyMapping rotateKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "Hades xoay ban thiet ke", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_R, KeyMapping.Category.MISC));
         trader = new Trader();
@@ -34,7 +34,7 @@ public class AutoTradeMod implements ClientModInitializer {
         openMenuKey = camKey;
         ClientTickEvents.START_CLIENT_TICK.register(freeCam::tick);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            while (menuKey.consumeClick()) mc.setScreen(new MenuScreen(trader, freeCam, camKey));
+            while (menuKey.consumeClick()) mc.setScreenAndShow(new MenuScreen(trader, freeCam, camKey));
             while (camKey.consumeClick()) freeCam.toggle(trader);
             if (trader.running) freeCam.off();
             trader.tick(mc);
@@ -49,6 +49,7 @@ public class AutoTradeMod implements ClientModInitializer {
                     trader.drawHud(graphics);
                     Builder.INSTANCE.drawHud(graphics);
                 });
+        Fly.register();
         TitleFx.register();
         UseBlockCallback.EVENT.register(trader::markChest);
         UseBlockCallback.EVENT.register(Builder.INSTANCE::markSupply);

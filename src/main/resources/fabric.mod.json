@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "autotrade",
-  "version": "2.3.8",
-  "mixins": ["autotrade.mixins.json"],
+  "version": "2.4.0",
   "name": "Hades Client",
+  "description": "Auto Trade, Auto AH, Auto Build, Free Cam, Fly, giao diện Hades. By Hadesior.",
   "environment": "client",
   "entrypoints": { "client": ["vn.autotrade.AutoTradeMod"] },
-  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "fabric-api": "*", "java": ">=21" }
+  "mixins": ["autotrade.mixins.json"],
+  "depends": { "fabricloader": ">=0.19.3", "minecraft": "26.2", "fabric-api": "*", "java": ">=25" }
 }

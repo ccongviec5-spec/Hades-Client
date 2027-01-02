@@ -34,7 +34,7 @@ public class FreeCam {
         mc.smartCull = false; // để vẫn thấy được khi camera nằm trong tường
         mc.setCameraEntity(cam);
         last = System.nanoTime();
-        p.displayClientMessage(Component.literal("[Hades] Free Cam BẬT"), true);
+        p.sendSystemMessage(Component.literal("[Hades] Free Cam BẬT"));
     }
 
     public void off() {
@@ -71,7 +71,7 @@ public class FreeCam {
         pitch = Mth.clamp(pitch + p.getXRot() - bodyPitch, -90f, 90f);
         p.setYRot(bodyYaw);
         p.setXRot(bodyPitch);
-        if (mc.screen == null) {
+        if (mc.gui.screen() == null) {
             double f = (mc.options.keyUp.isDown() ? 1 : 0) - (mc.options.keyDown.isDown() ? 1 : 0);
             double s = (mc.options.keyLeft.isDown() ? 1 : 0) - (mc.options.keyRight.isDown() ? 1 : 0);
             double u = (mc.options.keyJump.isDown() ? 1 : 0) - (mc.options.keyShift.isDown() ? 1 : 0);

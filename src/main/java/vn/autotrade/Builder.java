@@ -76,7 +76,7 @@ public class Builder {
 
     private static void say(String text) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) mc.player.displayClientMessage(Component.literal("[Hades] " + text), false);
+        if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[Hades] " + text));
     }
 
     private static Path folder() { return Minecraft.getInstance().gameDirectory.toPath().resolve("schematics"); }
@@ -200,7 +200,7 @@ public class Builder {
             takeFrom(mc, p);
             return;
         }
-        if (!on || mc.screen != null) {
+        if (!on || mc.gui.screen() != null) {
             if (!on) { box = null; opened.clear(); }
             if (pillar > 0) { pillar = 0; mc.options.keyJump.setDown(false); }
             if (sneaking) { sneaking = false; mc.options.keyShift.setDown(false); }
@@ -208,7 +208,7 @@ public class Builder {
             if (mining != null) { mining = null; mc.options.keyAttack.setDown(false); }
             pending = null;
             target = null;
-            if (mc.screen != null) resumeAt = ticks + 40;
+            if (mc.gui.screen() != null) resumeAt = ticks + 40;
             return;
         }
         if (ticks < resumeAt) return;

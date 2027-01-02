@@ -95,7 +95,7 @@ public class AhScreen extends Screen {
     }
 
     @Override
-    public void onClose() { minecraft.setScreen(back); }
+    public void onClose() { minecraft.setScreenAndShow(back); }
 
     @Override
     public boolean isPauseScreen() { return false; }
